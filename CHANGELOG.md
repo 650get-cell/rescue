@@ -12,6 +12,33 @@ here describing what changed.
 
 ---
 
+## 1.19.2 — 2026-12-08
+
+- Removed "Only swap crew on ___". The swap-day rule is leads only.
+
+## 1.19.1 — 2026-12-08
+
+- Split the swap-day rule in two: "Only swap leads on ___" under Leads and
+  "Only swap crew on ___" under Crew. Each has its own tick box and day picker,
+  both off to start.
+
+## 1.19.0 — 2026-12-08
+
+- New rule: "Only swap people on ___" with a day-of-the-week picker. Starts
+  blank and off. With a day chosen, whoever is on a job stays on it every other
+  day of the week; changeovers can only land on that day. Applies to the lead
+  spot and to crew.
+
+## 1.18.0 — 2026-12-08
+
+- Added "Lead works at least N days in a row" to the rule list. It starts blank
+  and switched off; it does nothing until a number is entered.
+- Rule list split under Leads / Crew / Both headings.
+- Fixed: a man who worked yesterday was being treated as owing days off, so
+  leads came off after a single day and the job churned through a different
+  pair every day. Days off now apply only when bringing someone back after he
+  has actually come off.
+
 ## 1.17.0 — 2026-12-08
 
 - Lead tick box moved to the first column in Manage Crew, left of the name.
