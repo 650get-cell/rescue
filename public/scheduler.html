@@ -1574,19 +1574,19 @@ function renderManageCrewBody(){
     return;
   }
   let html = `<div style="max-height:420px;overflow-y:auto;">
-    <div style="display:grid;grid-template-columns:1.1fr 1.4fr 1.2fr auto auto auto;gap:6px;padding:4px 0 6px;border-bottom:2px solid #ccc;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;">
-      <div>Name</div><div>Email</div><div>Phone (used to log in)</div><div>Lead</div><div></div><div></div>
+    <div style="display:grid;grid-template-columns:34px 1.1fr 1.4fr 1.2fr auto auto;gap:6px;padding:4px 0 6px;border-bottom:2px solid #ccc;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;">
+      <div>Lead</div><div>Name</div><div>Email</div><div>Phone (used to log in)</div><div></div><div></div>
     </div>`;
   state.employees.forEach(e => {
     const active = e.active !== false;
     const phoneMissing = !e.phone || !e.phone.trim();
-    html += `<div style="display:grid;grid-template-columns:1.1fr 1.4fr 1.2fr auto auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);${active?'':'opacity:0.5;'}">
-      <input type="text" data-emp="${e.id}" data-field="name" value="${escapeHtml(e.name)}" style="padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
-      <input type="email" data-emp="${e.id}" data-field="email" value="${escapeHtml(e.email||'')}" placeholder="email" style="padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
-      <input type="tel" data-emp="${e.id}" data-field="phone" value="${escapeHtml(e.phone||'')}" placeholder="phone (required)" style="padding:5px 8px;border:1px solid ${phoneMissing?'#e0a0a0':'var(--border)'};background:${phoneMissing?'#fff5f5':'transparent'};border-radius:4px;font-family:inherit;font-size:12px;">
+    html += `<div style="display:grid;grid-template-columns:34px 1.1fr 1.4fr 1.2fr auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);${active?'':'opacity:0.5;'}">
       <label style="display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Job lead / point of contact">
         <input type="checkbox" data-emp="${e.id}" data-action="lead" ${e.lead?'checked':''} style="cursor:pointer;">
       </label>
+      <input type="text" data-emp="${e.id}" data-field="name" value="${escapeHtml(e.name)}" style="padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
+      <input type="email" data-emp="${e.id}" data-field="email" value="${escapeHtml(e.email||'')}" placeholder="email" style="padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
+      <input type="tel" data-emp="${e.id}" data-field="phone" value="${escapeHtml(e.phone||'')}" placeholder="phone (required)" style="padding:5px 8px;border:1px solid ${phoneMissing?'#e0a0a0':'var(--border)'};background:${phoneMissing?'#fff5f5':'transparent'};border-radius:4px;font-family:inherit;font-size:12px;">
       <button data-emp="${e.id}" data-action="toggle" style="font-size:11px;padding:4px 8px;border:1px solid var(--border);background:transparent;border-radius:4px;cursor:pointer;color:var(--muted);">${active?'Deactivate':'Reactivate'}</button>
       <button data-emp="${e.id}" data-action="delete" style="font-size:11px;padding:4px 8px;border:1px solid #f0c0c0;background:transparent;color:#c04040;border-radius:4px;cursor:pointer;">Delete</button>
     </div>`;
