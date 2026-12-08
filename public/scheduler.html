@@ -173,8 +173,10 @@
   .slot.filled:hover { opacity:.85; }
   .slot.empty-slot { background:var(--slot-empty); color:var(--muted); border:1px dashed var(--border); font-size:10px; cursor:pointer; font-style:italic; }
   .slot.empty-slot:hover { background:#fff8e6; border-color:var(--accent); color:var(--accent); }
-  .slot-remove { font-size:10px; opacity:.5; margin-left:auto; cursor:pointer; flex-shrink:0; }
-  .slot-remove:hover { opacity:1; }
+  .slot-remove { font-size:10px; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
+    margin-left:auto; cursor:pointer; flex-shrink:0; padding:2px 7px; border-radius:4px;
+    background:rgba(255,255,255,0.55); border:1px solid rgba(0,0,0,0.18); line-height:1.5; }
+  .slot-remove:hover { background:#fff; border-color:rgba(0,0,0,0.4); }
   .slot.inactive-slot { background:#e5e5e5; color:#8a8a8a; border-left-color:#8a8a8a; font-style:italic; opacity:0.75; cursor:default; }
   .slot.inactive-slot:hover { opacity:0.9; }
   .shift-label-sm { font-size:9px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); padding:2px 0 1px; }
@@ -275,6 +277,7 @@
   <div class="header-actions">
     <button class="btn btn-accent" onclick="autoAssignPrompt()">Auto-Assign</button>
     <button class="btn btn-ghost" onclick="consolidate()">Consolidate</button>
+    <button class="btn btn-ghost" onclick="clearAllForJob()">Clear All</button>
     <button class="btn btn-ghost" onclick="openInactiveModal()" id="inactiveBtn">Inactive Jobs</button>
     <button class="btn btn-ghost" onclick="openManageCrewModal()">Manage Crew</button>
     <a class="btn btn-ghost" href="availability_view.html" target="_blank" rel="noopener">Availability view ↗</a>
@@ -1892,7 +1895,7 @@ function buildMonthBlock(y,m){
             s.dataset.job=job.id;
             const ns=document.createElement('span'); ns.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; ns.textContent=emp.name;
             s.appendChild(ns);
-            const rm=document.createElement('span'); rm.className='slot-remove'; rm.textContent='✕';
+            const rm=document.createElement('span'); rm.className='slot-remove'; rm.textContent='Clear';
             rm.addEventListener('click',ev=>{ ev.stopPropagation(); delete asgn[key]; saveState(); rerenderAt(y,m); updateStatus(); });
             s.appendChild(rm); c.appendChild(s);
           });
@@ -2514,6 +2517,39 @@ function runAutoAssign() {
   }
   if (placed === 0 && notes.length === 0) msg = 'Nothing filled — every slot was already covered.';
   alert(msg);
+}
+
+// ================================================================
+// CLEAR ALL — wipe every name off one job, across its whole range
+// ================================================================
+function clearAllForJob() {
+  const active = activeJobs();
+  if (active.length === 0) { alert('No active jobs.'); return; }
+  const job = jobById(state.activeJobId) || active[0];
+
+  let n = 0;
+  for (const mkk of Object.keys(state.assignments || {})) {
+    const a = state.assignments[mkk];
+    for (const k of Object.keys(a)) if (a[k] === job.id) n++;
+  }
+  if (n === 0) { alert(`No names on ${job.clientName}.`); return; }
+  if (!confirm(`Clear all ${n} name(s) off ${job.clientName}?\n\nThis cannot be undone.`)) return;
+
+  for (const mkk of Object.keys(state.assignments || {})) {
+    const [yp, mp] = mkk.split('_').map(Number);
+    const a = state.assignments[mkk];
+    for (const k of Object.keys(a)) {
+      if (a[k] !== job.id) continue;
+      const [eid, dd, sh] = k.split('_');
+      delete a[k];
+      unpinAssignment(yp, mp, +eid, +dd, sh);
+      const leads = getLeads(yp, mp);
+      if (leads[`${job.id}_${dd}`] === +eid) delete leads[`${job.id}_${dd}`];
+    }
+  }
+  saveState();
+  renderAll();
+  alert(`Cleared ${n} name(s) off ${job.clientName}.`);
 }
 
 // ================================================================

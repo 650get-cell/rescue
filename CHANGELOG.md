@@ -12,6 +12,16 @@ here describing what changed.
 
 ---
 
+## 1.17.0 — 2026-12-08
+
+- Lead tick box moved to the first column in Manage Crew, left of the name.
+- Auto-Assign job list grouped by job, with Lead and Crew under each. The
+  "everything" option is gone.
+- Job dates in that list now read month/day/year.
+- Each name on the calendar has a labelled Clear button instead of a small ✕.
+- New Clear All button wipes every name off the selected job, across its whole
+  date range, after a confirmation.
+
 ## 1.16.1 — 2026-12-08
 
 - Removed three settings from the Auto-Assign rule list that weren't asked for:
