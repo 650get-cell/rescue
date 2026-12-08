@@ -2208,22 +2208,32 @@ function autoAssignPrompt() {
   const sel = document.getElementById('autoSlotSelect');
   sel.innerHTML = '';
   const opts = [];
+  const groups = [];
   state.jobs.forEach(j => {
     if (j.active === false) return;
     if (!j.startDate || !j.endDate) return;
-    opts.push({ jobId: j.id, role: 'all',  label: `${j.clientName} — everything (${j.startDate} → ${j.endDate})` });
-    opts.push({ jobId: j.id, role: 'lead', label: `${j.clientName} — lead slot only` });
-    opts.push({ jobId: j.id, role: 'crew', label: `${j.clientName} — crew slots only` });
+    const us = d => { const [y,m,dd] = String(d).split('-'); return `${+m}/${+dd}/${y}`; };
+    const g = { head: `${j.clientName}  (${us(j.startDate)} → ${us(j.endDate)})`, items: [] };
+    g.items.push({ jobId: j.id, role: 'lead', label: 'Lead' });
+    g.items.push({ jobId: j.id, role: 'crew', label: 'Crew' });
+    groups.push(g);
+    opts.push(...g.items);
   });
   if (opts.length === 0) {
     alert('No active jobs have a date range. Create a job and set its start/end dates first.');
     return;
   }
-  opts.forEach((o, i) => {
-    const opt = document.createElement('option');
-    opt.value = i;
-    opt.textContent = o.label;
-    sel.appendChild(opt);
+  let n = 0;
+  groups.forEach(g => {
+    const og = document.createElement('optgroup');
+    og.label = g.head;
+    g.items.forEach(it => {
+      const opt = document.createElement('option');
+      opt.value = n++;
+      opt.textContent = it.label;
+      og.appendChild(opt);
+    });
+    sel.appendChild(og);
   });
   sel.dataset.opts = JSON.stringify(opts);
 
