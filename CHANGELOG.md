@@ -12,6 +12,36 @@ here describing what changed.
 
 ---
 
+## 1.16.1 — 2026-12-08
+
+- Removed three settings from the Auto-Assign rule list that weren't asked for:
+  how many days a lead holds the lead spot, days off after crew finish, and the
+  day-off-within-N-days rule.
+- Days off after a lead finishes now accepts 0.
+
+## 1.16.0 — 2026-12-08
+
+Auto-assign rebuilt around job leads and selectable rules.
+
+- Every job now has a **lead slot** (slot 1) and crew slots. Leads are set with a
+  Lead checkbox in Manage Crew.
+- Auto-assign fills day by day instead of one slot at a time across the whole range,
+  so per-day rules are possible. You can run it for the lead slot, the crew slots,
+  or everything.
+- **Rules to apply** checklist in the Auto-Assign box, each with its own number where
+  it has one: lead on site each day, fill the slot anyway if no lead is free, lead
+  carryover on handover, minimum lead stint, minimum crew stint, days off after a
+  lead stint, days off after a crew stint, day off within N days, leads work more
+  shifts, even out crew day counts, count only concurrent jobs. Settings are saved
+  and reused, and can be changed per run.
+- Auto-assign no longer refuses to run when crew haven't submitted availability. It
+  fills what it can and lists where it had to compromise.
+- Manual assignment ignores every rule — the fill popup now shows everyone except
+  people already working that day.
+- Assigning someone by hand marks that day available for them, so the schedule and
+  their submitted availability no longer disagree.
+- Hand-made assignments are pinned so a re-run fills around them.
+
 ## 1.15.0 — 2026-11-19
 
 - **Change:** the full published schedule now needs the admin password. `/schedule_view.html` asks for it, and `/api/published` returns 401 without it.

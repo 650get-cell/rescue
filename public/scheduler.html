@@ -361,6 +361,10 @@
       <label>Job — Slot</label>
       <select id="autoSlotSelect"></select>
     </div>
+    <div class="modal-field">
+      <label>Rules to apply</label>
+      <div id="autoRulesBox" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:260px;overflow-y:auto;background:var(--surface2);"></div>
+    </div>
     <div class="modal-field" id="autoRestrictField">
       <label>Crew pool</label>
       <div style="font-size:12px;color:var(--muted);" id="autoRestrictMsg"></div>
@@ -585,6 +589,9 @@ let state = {
   assignments: {},
   availability: {},
   excludedMonthly: {},
+  leadOf: {},
+  pinned: {},
+  autoRules: null,
   viewYear: new Date().getFullYear(),
   viewMonth: new Date().getMonth(),
   activeJobId: null,
@@ -615,6 +622,16 @@ function getAvDays(y, m, empId) {
   if (!rec) return [];
   if (Array.isArray(rec)) return rec;
   return rec.days || [];
+}
+// Manually assigning someone marks that day available for them, so the
+// schedule and their submitted availability never disagree.
+function markAvailable(y, m, empId, day) {
+  const av = getAv(y, m);
+  const rec = av[empId];
+  if (rec === undefined) { av[empId] = { days: [day] }; return; }
+  if (Array.isArray(rec)) { if (!rec.includes(day)) rec.push(day); return; }
+  if (!Array.isArray(rec.days)) rec.days = [];
+  if (!rec.days.includes(day)) rec.days.push(day);
 }
 function getExclMonth(y,m){ const k=mk(y,m); if(!state.excludedMonthly[k]) state.excludedMonthly[k]=[]; return state.excludedMonthly[k]; }
 
@@ -1557,16 +1574,19 @@ function renderManageCrewBody(){
     return;
   }
   let html = `<div style="max-height:420px;overflow-y:auto;">
-    <div style="display:grid;grid-template-columns:1.1fr 1.4fr 1.2fr auto auto;gap:6px;padding:4px 0 6px;border-bottom:2px solid #ccc;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;">
-      <div>Name</div><div>Email</div><div>Phone (used to log in)</div><div></div><div></div>
+    <div style="display:grid;grid-template-columns:1.1fr 1.4fr 1.2fr auto auto auto;gap:6px;padding:4px 0 6px;border-bottom:2px solid #ccc;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;">
+      <div>Name</div><div>Email</div><div>Phone (used to log in)</div><div>Lead</div><div></div><div></div>
     </div>`;
   state.employees.forEach(e => {
     const active = e.active !== false;
     const phoneMissing = !e.phone || !e.phone.trim();
-    html += `<div style="display:grid;grid-template-columns:1.1fr 1.4fr 1.2fr auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);${active?'':'opacity:0.5;'}">
+    html += `<div style="display:grid;grid-template-columns:1.1fr 1.4fr 1.2fr auto auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);${active?'':'opacity:0.5;'}">
       <input type="text" data-emp="${e.id}" data-field="name" value="${escapeHtml(e.name)}" style="padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
       <input type="email" data-emp="${e.id}" data-field="email" value="${escapeHtml(e.email||'')}" placeholder="email" style="padding:5px 8px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
       <input type="tel" data-emp="${e.id}" data-field="phone" value="${escapeHtml(e.phone||'')}" placeholder="phone (required)" style="padding:5px 8px;border:1px solid ${phoneMissing?'#e0a0a0':'var(--border)'};background:${phoneMissing?'#fff5f5':'transparent'};border-radius:4px;font-family:inherit;font-size:12px;">
+      <label style="display:flex;align-items:center;justify-content:center;cursor:pointer;" title="Job lead / point of contact">
+        <input type="checkbox" data-emp="${e.id}" data-action="lead" ${e.lead?'checked':''} style="cursor:pointer;">
+      </label>
       <button data-emp="${e.id}" data-action="toggle" style="font-size:11px;padding:4px 8px;border:1px solid var(--border);background:transparent;border-radius:4px;cursor:pointer;color:var(--muted);">${active?'Deactivate':'Reactivate'}</button>
       <button data-emp="${e.id}" data-action="delete" style="font-size:11px;padding:4px 8px;border:1px solid #f0c0c0;background:transparent;color:#c04040;border-radius:4px;cursor:pointer;">Delete</button>
     </div>`;
@@ -1576,7 +1596,7 @@ function renderManageCrewBody(){
   body.innerHTML = html;
 
   // Wire field edits
-  body.querySelectorAll('input[data-emp]').forEach(inp => {
+  body.querySelectorAll('input[data-emp][data-field]').forEach(inp => {
     inp.addEventListener('change', () => {
       const empId = +inp.dataset.emp;
       const field = inp.dataset.field;
@@ -1586,6 +1606,16 @@ function renderManageCrewBody(){
       saveState();
       if (field === 'name') renderEmpList();
       if (field === 'phone') renderManageCrewBody(); // refresh red highlight
+    });
+  });
+  // Wire the lead checkboxes
+  body.querySelectorAll('input[data-action="lead"]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const emp = state.employees.find(e => e.id === +cb.dataset.emp);
+      if (!emp) return;
+      emp.lead = cb.checked;
+      saveState();
+      renderEmpList();
     });
   });
   // Wire buttons
@@ -2063,11 +2093,10 @@ function openFillPopup(x,y, yr, m, day, jobId, shift) {
     scheduled[eid] = (scheduled[eid]||0)+1;
   }
 
+  // Manual assignment ignores every auto-assign rule. The only name kept off
+  // the list is someone already working that day.
   const candidates = state.employees.filter(e=>{
     if (e.active === false) return false;
-    if (exclMo.has(e.id)) return false;
-    if ((job.excludedEmployees||[]).includes(e.id)) return false;
-    if (!_showAllCrew && !getAvDays(yr, m, e.id).includes(day)) return false;
     if (busy.has(e.id)) return false;
     return true;
   });
@@ -2080,10 +2109,7 @@ function openFillPopup(x,y, yr, m, day, jobId, shift) {
   });
 
   let html = `<div class="fill-popup-header">${escapeHtml(job.clientName)} · ${fmtDate(yr,m,day)}</div>`;
-  html += `<label style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--surface2);border-bottom:1px solid var(--border);font-size:11px;cursor:pointer;">
-    <input type="checkbox" id="fpShowAllCrewToggle" ${_showAllCrew ? 'checked' : ''} style="cursor:pointer;">
-    <span>Show all crew</span>
-  </label>`;
+
   if (candidates.length === 0) {
     html += '<div class="empty-msg">No one available this day.</div>';
   } else {
@@ -2114,48 +2140,94 @@ function openFillPopup(x,y, yr, m, day, jobId, shift) {
     btn.addEventListener('click', ()=>{
       const eid = +btn.dataset.emp;
       getA(yr,m)[`${eid}_${day}_${shift}`] = jobId;
+      markAvailable(yr, m, eid, day);
+      pinAssignment(yr, m, eid, day, shift);
       saveState();
       closeFillPopup();
       rerenderAt(yr,m); updateStatus();
     });
   });
-  const fpToggle = document.getElementById('fpShowAllCrewToggle');
-  if (fpToggle) {
-    fpToggle.addEventListener('change', function(){
-      _showAllCrew = this.checked;
-      openFillPopup(x, y, yr, m, day, jobId, shift);
-    });
-  }
 }
 function closeFillPopup(){ document.getElementById('fillPopup').classList.remove('active'); }
 
 // ================================================================
-// AUTO-ASSIGN (3-day staggered rotation, fairness-weighted, block-aware)
+// AUTO-ASSIGN — rule-driven, lead-slot aware, day-by-day
 // ================================================================
-function autoAssignPrompt(){
+// Slot 0 of every job is the LEAD slot. Slots 1..n-1 are crew.
+// Rules are selected per run in the Auto-Assign box; the last set
+// used is remembered globally and can be overridden each time.
+
+const AUTO_RULE_DEFAULTS = {
+  leadEachDay:    true,   // at least one lead on site each day
+  fillAnyway:     true,   // if no lead is free, fill the slot with whoever is
+  leadCarryover:  true,   // outgoing lead rides along one day on handover
+  crewMinStint:   3,      // crew work at least this many days in a row
+  leadDaysOff:    1,      // days off after a lead finishes
+  leadsMoreShifts:true,   // leads accumulate more days than crew
+  evenShifts:     true,   // even out day counts across crew (low priority)
+  concurrentOnly: true,   // only count jobs running in the same window
+};
+
+function autoRules() {
+  if (!state.autoRules) state.autoRules = Object.assign({}, AUTO_RULE_DEFAULTS);
+  for (const k of Object.keys(AUTO_RULE_DEFAULTS)) {
+    if (state.autoRules[k] === undefined) state.autoRules[k] = AUTO_RULE_DEFAULTS[k];
+  }
+  return state.autoRules;
+}
+
+// Who is the lead on a given job/day. Kept beside assignments so the
+// existing calendar rendering keeps working untouched.
+function getLeads(y, m) {
+  if (!state.leadOf) state.leadOf = {};
+  const k = mk(y, m);
+  if (!state.leadOf[k]) state.leadOf[k] = {};
+  return state.leadOf[k];
+}
+function leadOnDay(y, m, jobId, day) { return getLeads(y, m)[`${jobId}_${day}`]; }
+function setLeadOnDay(y, m, jobId, day, empId) { getLeads(y, m)[`${jobId}_${day}`] = empId; }
+
+// Assignments made by hand are pinned — a re-run fills around them.
+function getPins(y, m) {
+  if (!state.pinned) state.pinned = {};
+  const k = mk(y, m);
+  if (!state.pinned[k]) state.pinned[k] = {};
+  return state.pinned[k];
+}
+function isPinned(y, m, empId, day, shift) { return !!getPins(y, m)[`${empId}_${day}_${shift}`]; }
+function pinAssignment(y, m, empId, day, shift) { getPins(y, m)[`${empId}_${day}_${shift}`] = true; }
+function unpinAssignment(y, m, empId, day, shift) { delete getPins(y, m)[`${empId}_${day}_${shift}`]; }
+
+function isLead(emp) { return !!emp.lead; }
+
+// ----------------------------------------------------------------
+// Modal
+// ----------------------------------------------------------------
+function autoAssignPrompt() {
   const modal = document.getElementById('autoModal');
   const sel = document.getElementById('autoSlotSelect');
-  sel.innerHTML='';
+  sel.innerHTML = '';
   const opts = [];
-  // List ALL active jobs that have a date range — not filtered by current month
-  state.jobs.forEach(j=>{
+  state.jobs.forEach(j => {
     if (j.active === false) return;
     if (!j.startDate || !j.endDate) return;
-    for (let s=0; s<j.teamSize; s++) {
-      opts.push({jobId:j.id, slot:s, label:`${j.clientName} — Slot ${s+1} (${j.startDate} → ${j.endDate})`});
-    }
+    opts.push({ jobId: j.id, role: 'all',  label: `${j.clientName} — everything (${j.startDate} → ${j.endDate})` });
+    opts.push({ jobId: j.id, role: 'lead', label: `${j.clientName} — lead slot only` });
+    opts.push({ jobId: j.id, role: 'crew', label: `${j.clientName} — crew slots only` });
   });
   if (opts.length === 0) {
     alert('No active jobs have a date range. Create a job and set its start/end dates first.');
     return;
   }
-  opts.forEach((o,i)=>{
+  opts.forEach((o, i) => {
     const opt = document.createElement('option');
     opt.value = i;
     opt.textContent = o.label;
     sel.appendChild(opt);
   });
   sel.dataset.opts = JSON.stringify(opts);
+
+  renderAutoRules();
 
   const ctxEl = document.getElementById('autoActiveMonth');
   if (ctxEl) ctxEl.textContent = 'across the full job range';
@@ -2164,15 +2236,70 @@ function autoAssignPrompt(){
     if (selectedEmpIds.size > 0) {
       restrictMsg.innerHTML = `<span style="color:var(--accent);font-weight:600;">Restricted to ${selectedEmpIds.size} selected crew.</span> Cancel to change.`;
     } else {
-      restrictMsg.textContent = 'Using all eligible crew. (To restrict: cancel, select names in Team, reopen.)';
+      restrictMsg.textContent = 'Using all crew. (To restrict: cancel, select names in Team, reopen.)';
     }
   }
   modal.classList.add('open');
 }
-function closeAutoModal(e){ if(e.target===document.getElementById('autoModal')) closeAutoModalDirect(); }
-function closeAutoModalDirect(){ document.getElementById('autoModal').classList.remove('open'); }
+function closeAutoModal(e) { if (e.target === document.getElementById('autoModal')) closeAutoModalDirect(); }
+function closeAutoModalDirect() { document.getElementById('autoModal').classList.remove('open'); }
 
-function runAutoAssign(){
+const AUTO_RULE_UI = [
+  { key:'leadEachDay',     label:'At least one lead on site each day' },
+  { key:'fillAnyway',      label:'If no lead is free, fill the slot with whoever is' },
+  { key:'leadCarryover',   label:'Outgoing lead works one more day as crew on handover' },
+  { key:'crewMinStint',    label:'Crew work at least', unit:'days in a row', num:true },
+  { key:'leadDaysOff',     label:'Days off after a lead finishes', unit:'days', num:true, min:0 },
+  { key:'leadsMoreShifts', label:'Leads work more shifts than crew' },
+  { key:'evenShifts',      label:'Even out day counts across crew (low priority)' },
+  { key:'concurrentOnly',  label:'Count only jobs running in the same window' },
+];
+
+function renderAutoRules() {
+  const box = document.getElementById('autoRulesBox');
+  if (!box) return;
+  const r = autoRules();
+  let html = '';
+  AUTO_RULE_UI.forEach(item => {
+    const on = r[item.key + '_on'] !== false;
+    if (item.num) {
+      html += `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
+        <input type="checkbox" data-rule-on="${item.key}" ${on ? 'checked' : ''}>
+        <span style="flex:1;">${item.label}</span>
+        <input type="number" min="${item.min !== undefined ? item.min : 1}" max="31" data-rule-num="${item.key}" value="${r[item.key]}"
+          style="width:52px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
+        <span style="color:var(--muted);">${item.unit || ''}</span>
+      </label>`;
+    } else {
+      html += `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
+        <input type="checkbox" data-rule-on="${item.key}" ${on ? 'checked' : ''}>
+        <span style="flex:1;">${item.label}</span>
+      </label>`;
+    }
+  });
+  box.innerHTML = html;
+
+  box.querySelectorAll('input[data-rule-on]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      autoRules()[cb.dataset.ruleOn + '_on'] = cb.checked;
+      saveState();
+    });
+  });
+  box.querySelectorAll('input[data-rule-num]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const v = parseInt(inp.value, 10);
+      if (!isNaN(v) && v >= 0) { autoRules()[inp.dataset.ruleNum] = v; saveState(); }
+    });
+  });
+}
+
+function ruleOn(key) { const r = autoRules(); return r[key + '_on'] !== false; }
+function ruleVal(key) { return autoRules()[key]; }
+
+// ----------------------------------------------------------------
+// Engine
+// ----------------------------------------------------------------
+function runAutoAssign() {
   const sel = document.getElementById('autoSlotSelect');
   const idx = parseInt(sel.value);
   const opts = JSON.parse(sel.dataset.opts);
@@ -2181,25 +2308,19 @@ function runAutoAssign(){
   if (!pick) return;
 
   const job = jobById(pick.jobId);
-  if (!job) return;
-  const targetSlot = pick.slot;
-  const runLen = job.runLength || 3;
+  if (!job || !job.startDate || !job.endDate) return;
+  const role = pick.role;
 
-  if (!job.startDate || !job.endDate) return;
-
-  // Build the full multi-month list of active workdays as { y, m, d }
+  // ---- dates the job actually works
   const start = new Date(job.startDate + 'T00:00:00');
   const end   = new Date(job.endDate   + 'T00:00:00');
   const activeDates = [];
   const monthsTouched = new Set();
-
   let cur = new Date(start);
   while (cur <= end) {
     const yc = cur.getFullYear(), mc = cur.getMonth(), dc = cur.getDate();
     monthsTouched.add(`${yc}_${mc}`);
-    if (job.workDays.includes(cur.getDay())) {
-      activeDates.push({y:yc, m:mc, d:dc});
-    }
+    if (job.workDays.includes(cur.getDay())) activeDates.push({ y: yc, m: mc, d: dc, t: new Date(yc, mc, dc).getTime() });
     cur.setDate(cur.getDate() + 1);
   }
   if (activeDates.length === 0) {
@@ -2207,185 +2328,181 @@ function runAutoAssign(){
     return;
   }
 
-  // Pool
-  let pool;
-  if (selectedEmpIds.size > 0) {
-    pool = state.employees.filter(e=>selectedEmpIds.has(e.id));
-  } else {
-    pool = state.employees.slice();
-  }
-  pool = pool.filter(e => !(job.excludedEmployees||[]).includes(e.id));
-  pool = pool.filter(e => {
-    let excludedFromAll = true;
-    for (const mk of monthsTouched) {
-      const [yp, mp] = mk.split('_').map(Number);
-      if (!getExclMonth(yp, mp).includes(e.id)) { excludedFromAll = false; break; }
-    }
-    return !excludedFromAll;
-  });
-  if (pool.length === 0) {
-    alert('No eligible crew. Everyone is either excluded from this job or from every month it spans.');
-    return;
-  }
+  // ---- pool: everyone, or the names ticked in Team. No exclusions.
+  let pool = selectedEmpIds.size > 0
+    ? state.employees.filter(e => selectedEmpIds.has(e.id))
+    : state.employees.slice();
+  pool = pool.filter(e => e.active !== false);
+  if (pool.length === 0) { alert('No crew in the pool.'); return; }
 
-  // PRE-FLIGHT: every person in the pool must have submitted availability
-  // for every month the job touches.
-  const missing = [];
-  pool.forEach(e => {
-    const missingMonths = [];
-    for (const mk of monthsTouched) {
-      const [yp, mp] = mk.split('_').map(Number);
-      if (getAv(yp, mp)[e.id] === undefined) {
-        missingMonths.push(`${MONTH_NAMES[mp].slice(0,3)} ${yp}`);
-      }
-    }
-    if (missingMonths.length > 0) {
-      missing.push({ name: e.name, months: missingMonths });
-    }
-  });
+  const DAY = 86400000;
 
-  if (missing.length > 0) {
-    const lines = missing.map(x => `• ${x.name} — missing ${x.months.join(', ')}`);
-    alert(
-      `Cannot run auto-assign. The following crew haven't submitted availability for every month this job spans:\n\n` +
-      lines.join('\n') +
-      `\n\nEither:\n  • Have them submit availability for the missing months\n  • Or exclude them from this job (right-click their name)\n  • Or exclude them from those months individually`
-    );
-    return;
-  }
+  function asgn(dt) { return getA(dt.y, dt.m); }
+  function assignedOn(empId, dt) { return asgn(dt)[`${empId}_${dt.d}_day`]; }
+  function available(empId, dt) { return getAvDays(dt.y, dt.m, empId).includes(dt.d); }
 
-  // CORE ALGORITHM
-  function getAsgn(yp, mp) { return getA(yp, mp); }
-  function totalDaysFor(empId) {
-    let n = 0;
-    for (const mk of monthsTouched) {
-      const [yp, mp] = mk.split('_').map(Number);
-      const a = getAsgn(yp, mp);
+  // Every date this person is working, across the window (or everything).
+  function workedDates(empId) {
+    const out = [];
+    const keys = ruleOn('concurrentOnly') ? Array.from(monthsTouched) : Object.keys(state.assignments || {});
+    for (const mkk of keys) {
+      const [yp, mp] = mkk.split('_').map(Number);
+      const a = getA(yp, mp);
       for (const k of Object.keys(a)) {
-        if (parseInt(k.split('_')[0]) === empId) n++;
+        const [eid, dd, sh] = k.split('_');
+        if (+eid === empId && sh === 'day') out.push(new Date(yp, mp, +dd).getTime());
       }
+    }
+    return out.sort((x, y) => x - y);
+  }
+
+  function totalDays(empId) { return workedDates(empId).length; }
+
+  // Length of the unbroken run of days ending the day before dt.
+  function runEndingBefore(empId, dt) {
+    const days = new Set(workedDates(empId));
+    let n = 0, t = dt.t - DAY;
+    while (days.has(t)) { n++; t -= DAY; }
+    return n;
+  }
+  // Days since this person last worked (null if never).
+  function daysSinceLast(empId, dt) {
+    const days = workedDates(empId).filter(t => t < dt.t);
+    if (days.length === 0) return null;
+    return Math.round((dt.t - days[days.length - 1]) / DAY);
+  }
+
+  const minStintFor  = e => isLead(e) ? 1 : ruleVal('crewMinStint');
+  const daysOffFor   = e => isLead(e) ? ruleVal('leadDaysOff')  : 0;
+
+  // Resting = finished a full stint and hasn't had the days off yet.
+  function resting(emp, dt) {
+    if (!isLead(emp)) return false;
+    if (!ruleOn('leadDaysOff')) return false;
+    const since = daysSinceLast(emp.id, dt);
+    if (since === null || since === 0) return false;
+    const lastDay = { t: dt.t - since * DAY };
+    const run = runEndingBefore(emp.id, { t: lastDay.t + DAY });
+    if (ruleOn('crewMinStint') && run < minStintFor(emp)) return false; // short stint, no rest owed
+    return since <= daysOffFor(emp);
+  }
+
+  // A handover day sits before the outgoing lead's days off begin, so the
+  // rest rule must not block it.
+  function canHandOver(emp, dt) {
+    if (assignedOn(emp.id, dt) !== undefined) return false;
+    return available(emp.id, dt);
+  }
+
+  function eligible(emp, dt) {
+    if (assignedOn(emp.id, dt) !== undefined) return false;  // already working that day
+    if (!available(emp.id, dt)) return false;                 // never guess at availability
+    if (resting(emp, dt)) return false;
+    return true;
+  }
+
+  function slotsUsed(jobId, dt) {
+    const a = asgn(dt);
+    let n = 0;
+    for (const k of Object.keys(a)) {
+      const [eid, dd, sh] = k.split('_');
+      if (+dd === dt.d && sh === 'day' && a[k] === jobId) n++;
     }
     return n;
   }
-  function isBusy(empId, dateObj) {
-    return getAsgn(dateObj.y, dateObj.m)[`${empId}_${dateObj.d}_day`] !== undefined;
-  }
-  function isAvailableOn(empId, dateObj) {
-    return getAvDays(dateObj.y, dateObj.m, empId).includes(dateObj.d);
-  }
-  function isMonthExcluded(empId, dateObj) {
-    return getExclMonth(dateObj.y, dateObj.m).includes(empId);
-  }
-  function slotsFilledOnJob(dateObj) {
-    const a = getAsgn(dateObj.y, dateObj.m);
-    let count = 0;
-    for (const k of Object.keys(a)) {
-      const [eid, d, sh] = k.split('_');
-      if (+d === dateObj.d && sh === 'day' && a[k] === job.id) count++;
-    }
-    return count;
-  }
-  function isConsecutive(a, b) {
-    const da = new Date(a.y, a.m, a.d);
-    const db = new Date(b.y, b.m, b.d);
-    return (db.getTime() - da.getTime()) === 86400000;
+
+  function place(emp, dt, asLead) {
+    asgn(dt)[`${emp.id}_${dt.d}_day`] = job.id;
+    if (asLead) setLeadOnDay(dt.y, dt.m, job.id, dt.d, emp.id);
   }
 
-  function blockStartingAt(emp, fromIdx) {
-    let len = 0;
-    let i = fromIdx;
-    while (len < runLen && i < activeDates.length) {
-      const ds = activeDates[i];
-      if (!isAvailableOn(emp.id, ds)) break;
-      if (isBusy(emp.id, ds)) break;
-      if (isMonthExcluded(emp.id, ds)) break;
-      if (slotsFilledOnJob(ds) > targetSlot) break;
-      if (len > 0 && !isConsecutive(activeDates[i-1], ds)) break;
-      len++;
-      i++;
-    }
-    return len;
+  // Score a candidate: lower is better.
+  function score(emp, dt, prev, incumbentId) {
+    let s = 0;
+    if (incumbentId && emp.id === incumbentId) s -= 1000;                   // continuity wins
+    if (prev && assignedOn(emp.id, prev) === job.id) s -= 300;              // worked here yesterday
+    if (ruleOn('evenShifts')) s += totalDays(emp.id) * 10;
+    if (ruleOn('leadsMoreShifts') && isLead(emp)) s -= 25;                  // leads carry more
+    if (emp.dep) s += 5;
+    return s;
   }
 
-  let firstRunLen = runLen;
-  if (targetSlot > 0) {
-    const day1 = activeDates[0];
-    const day1Filled = slotsFilledOnJob(day1) > 0;
-    if (day1Filled) firstRunLen = Math.max(1, runLen - targetSlot);
+  function best(cands, dt, prev, incumbentId) {
+    if (cands.length === 0) return null;
+    return cands.slice().sort((a, b) => {
+      const d = score(a, dt, prev, incumbentId) - score(b, dt, prev, incumbentId);
+      if (d !== 0) return d;
+      return a.name.localeCompare(b.name);
+    })[0];
   }
 
-  let runsStarted = 0, daysLeftOpen = 0, dateIdx = 0, isFirstRun = true;
+  const teamSize = Math.max(1, job.teamSize || 1);
+  const notes = [];
+  let placed = 0;
 
-  while (dateIdx < activeDates.length) {
-    const thisRunLen = isFirstRun ? firstRunLen : runLen;
-    const d0 = activeDates[dateIdx];
+  for (let i = 0; i < activeDates.length; i++) {
+    const dt = activeDates[i];
+    const prev = i > 0 ? activeDates[i - 1] : null;
+    const prevLeadId = prev ? leadOnDay(prev.y, prev.m, job.id, prev.d) : undefined;
+    let existingLeadId = leadOnDay(dt.y, dt.m, job.id, dt.d);
 
-    if (slotsFilledOnJob(d0) > targetSlot) {
-      dateIdx++;
-      isFirstRun = false;
-      continue;
-    }
-
-    const eligible = pool.filter(e => {
-      if (!isAvailableOn(e.id, d0)) return false;
-      if (isBusy(e.id, d0)) return false;
-      if (isMonthExcluded(e.id, d0)) return false;
-      let consec = 0;
-      for (let back = 1; back <= runLen; back++) {
-        const pd = new Date(d0.y, d0.m, d0.d);
-        pd.setDate(pd.getDate() - back);
-        const yp = pd.getFullYear(), mp = pd.getMonth(), dp = pd.getDate();
-        if ((getAsgn(yp, mp)[`${e.id}_${dp}_day`] || 0) === job.id) consec++;
-        else break;
+    // ---- lead slot
+    if (role !== 'crew') {
+      const leadStillOn = existingLeadId !== undefined && assignedOn(existingLeadId, dt) === job.id;
+      if (!leadStillOn && ruleOn('leadEachDay')) {
+        const leads = pool.filter(e => isLead(e) && eligible(e, dt));
+        let chosen = best(leads, dt, prev, prevLeadId);
+        if (!chosen && ruleOn('fillAnyway')) {
+          const anyone = pool.filter(e => eligible(e, dt));
+          chosen = best(anyone, dt, prev, prevLeadId);
+          if (chosen) notes.push(`${dt.m + 1}/${dt.d}: no lead free — filled with ${chosen.name}.`);
+        }
+        if (chosen && slotsUsed(job.id, dt) < teamSize) {
+          place(chosen, dt, true);
+          existingLeadId = chosen.id;
+          placed++;
+          // handover: yesterday's lead rides along one day as crew
+          if (ruleOn('leadCarryover') && prevLeadId && prevLeadId !== chosen.id) {
+            const outgoing = state.employees.find(e => e.id === prevLeadId);
+            if (outgoing && canHandOver(outgoing, dt) && slotsUsed(job.id, dt) < teamSize) {
+              place(outgoing, dt, false);
+              placed++;
+            }
+          }
+        } else if (!chosen) {
+          notes.push(`${dt.m + 1}/${dt.d}: nobody available for the lead slot.`);
+        }
       }
-      if (consec >= runLen) return false;
-      return true;
-    });
-
-    if (eligible.length === 0) {
-      daysLeftOpen++;
-      dateIdx++;
-      isFirstRun = false;
-      continue;
     }
 
-    const withInfo = eligible.map(e => ({
-      emp: e,
-      blockLen: blockStartingAt(e, dateIdx),
-      total: totalDaysFor(e.id)
-    }));
-
-    withInfo.sort((a, b) => {
-      if (a.total !== b.total) return a.total - b.total;
-      if (a.blockLen !== b.blockLen) return b.blockLen - a.blockLen;
-      if (a.emp.dep !== b.emp.dep) return a.emp.dep ? 1 : -1;
-      return a.emp.name.localeCompare(b.emp.name);
-    });
-
-    const chosen = withInfo[0].emp;
-    const chosenBlen = withInfo[0].blockLen;
-
-    for (let k = 0; k < chosenBlen; k++) {
-      const i2 = dateIdx + k;
-      if (i2 >= activeDates.length) break;
-      const ds = activeDates[i2];
-      if (!isAvailableOn(chosen.id, ds)) break;
-      if (isBusy(chosen.id, ds)) break;
-      if (isMonthExcluded(chosen.id, ds)) break;
-      if (slotsFilledOnJob(ds) > targetSlot) break;
-      getAsgn(ds.y, ds.m)[`${chosen.id}_${ds.d}_day`] = job.id;
+    // ---- crew slots
+    if (role !== 'lead') {
+      while (slotsUsed(job.id, dt) < teamSize) {
+        const incumbent = prev
+          ? pool.find(e => assignedOn(e.id, prev) === job.id && e.id !== existingLeadId && eligible(e, dt))
+          : null;
+        const cands = pool.filter(e => e.id !== existingLeadId && eligible(e, dt));
+        const chosen = best(cands, dt, prev, incumbent ? incumbent.id : null);
+        if (!chosen) {
+          notes.push(`${dt.m + 1}/${dt.d}: ${teamSize - slotsUsed(job.id, dt)} slot(s) left open — nobody available.`);
+          break;
+        }
+        place(chosen, dt, false);
+        placed++;
+      }
     }
-
-    runsStarted++;
-    dateIdx += Math.max(1, chosenBlen);
-    isFirstRun = false;
   }
 
   saveState();
   renderAll();
-  let msg = `${job.clientName} slot ${targetSlot+1}: ${runsStarted} run(s) across ${monthsTouched.size} month(s).`;
-  if (daysLeftOpen > 0) msg += ' ' + daysLeftOpen + ' day(s) left open.';
-  if (runsStarted === 0 && daysLeftOpen === 0) msg = 'Nothing filled — check availability/exclusions.';
+
+  let msg = `${job.clientName}: ${placed} placement(s) across ${monthsTouched.size} month(s).`;
+  if (notes.length) {
+    const shown = notes.slice(0, 12);
+    msg += `\n\nWhere it had to compromise:\n` + shown.join('\n');
+    if (notes.length > shown.length) msg += `\n…and ${notes.length - shown.length} more.`;
+  }
+  if (placed === 0 && notes.length === 0) msg = 'Nothing filled — every slot was already covered.';
   alert(msg);
 }
 
