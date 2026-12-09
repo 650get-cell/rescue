@@ -12,6 +12,34 @@ here describing what changed.
 
 ---
 
+## 1.38.0 — 2026-12-09
+
+- Lead balancing rebuilt so it holds every time Auto-Assign is run. Each lead is
+  aimed at an equal share of all the lead seats on the board, and whoever is
+  furthest short of that share — relative to the chances he has left — goes
+  next. It counts every active job, not just the ones ticked, so the result
+  stays level whether jobs are run all at once, one at a time, in any order, or
+  re-run after a Clear All.
+- Crew days are counted across every active job too.
+- "Ignore days worked on jobs that have already finished" renamed "Ignore days
+  worked on inactive jobs", which is what it does.
+
+## 1.37.0 — 2026-12-09
+
+- Lead balancing now looks ahead. A lead is ranked by the days he has so far
+  plus the days he could still work, so a lead whose availability is about to
+  run out gets his turns while he is here instead of waiting in line and then
+  being gone.
+
+## 1.36.0 — 2026-12-09
+
+- Lead days are now evened out across every job ticked for the run, not job by
+  job.
+- Ticked jobs are filled earliest start date first, whatever order they are
+  listed in, so a later job sees the days already given out.
+- "Keep a lead on one job" now only concerns jobs running at the same time.
+  Jobs that follow one another can share a lead.
+
 ## 1.35.2 — 2026-12-09
 
 - Fixed: Auto-Assign did nothing when Run was pressed. Removing the

@@ -2451,17 +2451,17 @@ const AUTO_RULE_UI = [
   { key:'leadSwapDay',     label:'Change leads only on', day:true,
     hint:'Lead changes can only land on this day. Every other day the same lead stays on.' },
   { key:'leadsStayPut',    label:'Keep a lead on one job',
-    hint:'A lead stays on the job he has been leading instead of being moved between locations. Crew are not affected — they move wherever the days are needed.' },
+    hint:'A lead is not moved between two jobs running at the same time. Jobs that follow one another can share a lead. Crew are not affected.' },
   { head:'Crew' },
   { key:'crewMinStint',    label:'Minimum days in a row', unit:'days', num:true,
     hint:'A crew member stays on this many days before he is swapped out.' },
   { key:'crewMaxRun',      label:'Maximum days in a row', unit:'days', num:true,
     hint:'A hard stop. Leave it blank and the minimum above is the run.' },
   { key:'evenShifts',      label:'Spread days evenly across the crew',
-    hint:'Crew with the fewest days so far get picked first, counting every job. Leads are evened out too, but only on the job being filled, so work elsewhere does not push a lead to the back of the queue here.' },
+    hint:'Whoever has the fewest days gets picked first, counting every active job on the board — not just the ones ticked — so the totals stay level however you run it. A lead with little availability left is used while he is available.' },
   { head:'Both' },
-  { key:'concurrentOnly',  label:'Ignore days worked on jobs that have already finished',
-    hint:'Only days on jobs still running count towards a man\'s total.' },
+  { key:'concurrentOnly',  label:'Ignore days worked on inactive jobs',
+    hint:'Only days on active jobs count towards a man\'s total. Untick it and archived jobs count too.' },
 ];
 
 function renderAutoRules() {
@@ -2546,6 +2546,11 @@ function runAutoAssign() {
   // Leads go on every ticked job first, then crew, so lead cover is settled
   // before crew start using people up.
   const passes = role === 'both' ? ['lead', 'crew'] : [role];
+
+  // Earliest job first. A later job then sees the days already given out and
+  // evens them up, instead of an early job being filled last and one man
+  // catching up all at once.
+  ids.sort((a, b) => String((jobById(a) || {}).startDate || '').localeCompare(String((jobById(b) || {}).startDate || '')));
 
   snapshotSchedule(`Auto-Assign — ${ids.length} job${ids.length!==1?'s':''}, ${role === 'both' ? 'leads and crew' : (role === 'lead' ? 'job leads' : 'crew')}`);
 
@@ -2640,10 +2645,116 @@ function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {  // reservedId
       const a = getA(yp, mp);
       for (const k of Object.keys(a)) {
         if (+k.split('_')[0] !== empId) continue;
-        if (a[k] !== job.id && scope.has(a[k])) n++;
+        if (a[k] === job.id || !scope.has(a[k])) continue;
+        const o = jobById(a[k]);
+        if (!o || !o.startDate || !o.endDate) continue;
+        // only jobs whose dates overlap this one — back-to-back jobs can share a lead
+        if (o.startDate <= job.endDate && job.startDate <= o.endDate) n++;
       }
     }
     return n;
+  }
+
+  // His days across every job ticked for this run, whatever month they fall in.
+  function daysOnTickedJobs(empId) {
+    let n = 0;
+    for (const mkk of Object.keys(state.assignments || {})) {
+      const a = state.assignments[mkk];
+      for (const k of Object.keys(a)) {
+        if (+k.split('_')[0] === empId && scope.has(a[k])) n++;
+      }
+    }
+    return n;
+  }
+
+  // The whole board: every active job, whatever is ticked for this run. Counting
+  // against all of it is what keeps the totals level run after run — one job at
+  // a time, leads then crew, or everything at once.
+  const boardJobs = state.jobs.filter(j => j.active !== false && j.startDate && j.endDate);
+  const boardIds = new Set(boardJobs.map(j => j.id));
+  const runDates = (function () {
+    const seen = new Set();
+    boardJobs.forEach(j => {
+      const c = new Date(j.startDate + 'T00:00:00'), e = new Date(j.endDate + 'T00:00:00');
+      while (c <= e) {
+        if (j.workDays.includes(c.getDay())) seen.add(new Date(c.getFullYear(), c.getMonth(), c.getDate()).getTime());
+        c.setDate(c.getDate() + 1);
+      }
+    });
+    return Array.from(seen).sort((x, y) => x - y);
+  })();
+
+  // Days he already has anywhere on the board (or everywhere, finished jobs
+  // included, when that rule is switched off).
+  function daysOnBoard(empId) {
+    const boardOnly = ruleOn('concurrentOnly');
+    let n = 0;
+    for (const mkk of Object.keys(state.assignments || {})) {
+      const a = state.assignments[mkk];
+      for (const k of Object.keys(a)) {
+        if (+k.split('_')[0] !== empId) continue;
+        if (!boardOnly || boardIds.has(a[k])) n++;
+      }
+    }
+    return n;
+  }
+
+  // ---- Even shares for leads --------------------------------------------
+  // Every lead is aimed at the same number of days: all the lead seats on the
+  // board divided by the number of leads. Who goes next is whoever is furthest
+  // short of that share RELATIVE to the chances he has left to make it up. It
+  // looks at the whole board, so the answer is the same whichever jobs are
+  // ticked and whatever order they are run in.
+  const jobDates = {};
+  boardJobs.forEach(j => {
+    const set = new Set();
+    const c = new Date(j.startDate + 'T00:00:00'), e = new Date(j.endDate + 'T00:00:00');
+    while (c <= e) {
+      if (j.workDays.includes(c.getDay())) set.add(new Date(c.getFullYear(), c.getMonth(), c.getDate()).getTime());
+      c.setDate(c.getDate() + 1);
+    }
+    jobDates[j.id] = set;
+  });
+  const leadPool = state.employees.filter(e => e.active !== false && e.lead);
+  const leadSeats = boardJobs.reduce((n, j) => n + jobDates[j.id].size * (j.nights ? 2 : 1), 0);
+  const leadShare = leadPool.length ? leadSeats / leadPool.length : 0;
+
+  // Is there still a lead seat with nobody in it on this date?
+  function openLeadSeatOn(t) {
+    const d = new Date(t), y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
+    for (const j of boardJobs) {
+      if (!jobDates[j.id].has(t)) continue;
+      if (leadOnDay(y, m, j.id, dd, 'day') === undefined) return true;
+      if (j.nights && leadOnDay(y, m, j.id, dd, 'night') === undefined) return true;
+    }
+    return false;
+  }
+
+  const availCache = {};
+  // Days he could still pick up a lead seat: marked available, not already
+  // working, and a lead seat still open that day.
+  function chancesLeft(empId) {
+    if (!availCache[empId]) {
+      availCache[empId] = runDates.filter(t => {
+        const d = new Date(t);
+        return getAvDays(d.getFullYear(), d.getMonth(), empId).includes(d.getDate());
+      });
+    }
+    let n = 0;
+    for (const t of availCache[empId]) {
+      const d = new Date(t), a = getA(d.getFullYear(), d.getMonth()), dd = d.getDate();
+      if (a[`${empId}_${dd}_day`] !== undefined || a[`${empId}_${dd}_night`] !== undefined) continue;
+      if (openLeadSeatOn(t)) n++;
+    }
+    return n;
+  }
+
+  // Lower is better. Short of his share: the fewer chances left, the sooner he
+  // goes. At or over his share: plain days-over, so nobody runs away with it.
+  function leadBalance(empId) {
+    const need = leadShare - daysOnBoard(empId);
+    if (need <= 0) return -need * 10;
+    return -(need / Math.max(1, chancesLeft(empId))) * 200;
   }
 
   function daysOnThisJob(empId) {
@@ -2744,7 +2855,12 @@ function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {  // reservedId
     let s = 0;
     if (incumbentId && emp.id === incumbentId) s -= 1000;                   // continuity wins
     if (prev && assignedOn(emp.id, prev) === job.id) s -= 300;              // worked here yesterday
-    if (ruleOn('evenShifts')) s += (isLead(emp) ? daysOnThisJob(emp.id) : totalDays(emp.id)) * 10;
+    // Leads: days so far PLUS the days he could still work. A lead whose
+    // availability is about to run out gets his turns while he is here,
+    // instead of waiting his turn and then being gone.
+    if (ruleOn('evenShifts')) {
+      s += isLead(emp) ? leadBalance(emp.id) : daysOnBoard(emp.id) * 10;
+    }
     if (slot === 'lead') {
       if (ruleOn('leadsMoreShifts') && isLead(emp)) s -= 25;                // leads carry more
     } else if (isLead(emp)) {
