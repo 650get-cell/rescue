@@ -2470,20 +2470,24 @@ function runAutoAssign() {
   }
 
   // Score a candidate: lower is better.
-  function score(emp, dt, prev, incumbentId) {
+  function score(emp, dt, prev, incumbentId, slot) {
     let s = 0;
     if (incumbentId && emp.id === incumbentId) s -= 1000;                   // continuity wins
     if (prev && assignedOn(emp.id, prev) === job.id) s -= 300;              // worked here yesterday
     if (ruleOn('evenShifts')) s += totalDays(emp.id) * 10;
-    if (ruleOn('leadsMoreShifts') && isLead(emp)) s -= 25;                  // leads carry more
+    if (slot === 'lead') {
+      if (ruleOn('leadsMoreShifts') && isLead(emp)) s -= 25;                // leads carry more
+    } else if (isLead(emp)) {
+      s += 400;                        // crew seats go to crew unless nobody else is free
+    }
     if (emp.dep) s += 5;
     return s;
   }
 
-  function best(cands, dt, prev, incumbentId) {
+  function best(cands, dt, prev, incumbentId, slot) {
     if (cands.length === 0) return null;
     return cands.slice().sort((a, b) => {
-      const d = score(a, dt, prev, incumbentId) - score(b, dt, prev, incumbentId);
+      const d = score(a, dt, prev, incumbentId, slot) - score(b, dt, prev, incumbentId, slot);
       if (d !== 0) return d;
       return a.name.localeCompare(b.name);
     })[0];
@@ -2504,20 +2508,25 @@ function runAutoAssign() {
       const leadStillOn = existingLeadId !== undefined && assignedOn(existingLeadId, dt) === job.id;
       if (!leadStillOn && ruleOn('leadEachDay')) {
         const leads = pool.filter(e => isLead(e) && eligible(e, dt));
-        let chosen = best(leads, dt, prev, prevLeadId);
-        // keep yesterday's lead in the spot until he has done his minimum run
-        if (ruleOn('leadMinStint') && prevLeadId) {
-          const inc = leads.find(e => e.id === prevLeadId);
-          if (inc && runEndingBefore(inc.id, dt) < ruleVal('leadMinStint')) chosen = inc;
-        }
-        // changeovers only on the chosen weekday — otherwise yesterday's man stays
-        if (ruleOn('leadSwapDay') && prevLeadId && new Date(dt.y, dt.m, dt.d).getDay() !== ruleVal('leadSwapDay')) {
-          const inc = leads.find(e => e.id === prevLeadId);
-          if (inc) chosen = inc;
+        const inc = prevLeadId ? leads.find(e => e.id === prevLeadId) : null;
+        const belowMin = !!(inc && ruleOn('leadMinStint')
+          && runEndingBefore(inc.id, dt) < ruleVal('leadMinStint'));
+        let chosen;
+        if (ruleOn('leadSwapDay')) {
+          const swapToday = new Date(dt.y, dt.m, dt.d).getDay() === ruleVal('leadSwapDay');
+          if (swapToday && !belowMin) {
+            // changeover day: hand the spot to someone else if anyone else can take it
+            chosen = best(leads.filter(e => e.id !== prevLeadId), dt, prev, null, 'lead') || inc;
+          } else {
+            // any other day: whoever is on it stays on it
+            chosen = inc || best(leads, dt, prev, prevLeadId, 'lead');
+          }
+        } else {
+          chosen = belowMin ? inc : best(leads, dt, prev, prevLeadId, 'lead');
         }
         if (!chosen && ruleOn('fillAnyway')) {
           const anyone = pool.filter(e => eligible(e, dt));
-          chosen = best(anyone, dt, prev, prevLeadId);
+          chosen = best(anyone, dt, prev, prevLeadId, 'lead');
           if (chosen) notes.push(`${dt.m + 1}/${dt.d}: no lead free — filled with ${chosen.name}.`);
         }
         if (chosen && slotsUsed(job.id, dt) < teamSize) {
@@ -2542,10 +2551,16 @@ function runAutoAssign() {
     if (role !== 'lead') {
       while (slotsUsed(job.id, dt) < teamSize) {
         const incumbent = prev
-          ? pool.find(e => assignedOn(e.id, prev) === job.id && e.id !== existingLeadId && eligible(e, dt))
+          ? pool.find(e => assignedOn(e.id, prev) === job.id && e.id !== existingLeadId
+                           && !isLead(e) && eligible(e, dt))
           : null;
         const cands = pool.filter(e => e.id !== existingLeadId && eligible(e, dt));
-        const chosen = best(cands, dt, prev, incumbent ? incumbent.id : null);
+        let chosen = best(cands, dt, prev, incumbent ? incumbent.id : null, 'crew');
+        // hold a crew member in place until he has done his minimum run
+        if (ruleOn('crewMinStint') && incumbent
+            && runEndingBefore(incumbent.id, dt) < ruleVal('crewMinStint')) {
+          chosen = incumbent;
+        }
         if (!chosen) {
           notes.push(`${dt.m + 1}/${dt.d}: ${teamSize - slotsUsed(job.id, dt)} slot(s) left open — nobody available.`);
           break;

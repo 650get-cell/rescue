@@ -12,6 +12,22 @@ here describing what changed.
 
 ---
 
+## 1.20.0 — 2026-12-08
+
+Smoke tested against the real crew and the real BOP Spring Outage dates.
+
+- Crew seats now go to crew. Leads were winning the crew seat too and holding it,
+  so most of the roster got no work at all. A lead only sits in a crew seat for
+  the one handover day now.
+- "Crew work at least N days in a row" now actually holds a man in the crew seat
+  for his run instead of being ignored.
+
+## 1.19.3 — 2026-12-08
+
+- Fixed: with a swap day set, the changeover never happened. On the swap day the
+  rule still favoured whoever was already in the lead spot, so one man held it
+  for the whole job. The spot now passes to someone else on that day.
+
 ## 1.19.2 — 2026-12-08
 
 - Removed "Only swap crew on ___". The swap-day rule is leads only.
