@@ -12,6 +12,35 @@ here describing what changed.
 
 ---
 
+## 1.28.0 — 2026-12-09
+
+- "Keep a man on one job" now only splits the men between jobs whose dates
+  actually overlap. Ticking five jobs used to give each one a single lead, so
+  one man covered a whole job on his own. Jobs that never run at the same time
+  share the same people.
+- Job leads show in bold on the calendar.
+
+## 1.27.0 — 2026-12-09
+
+- New rule "Keep a man on one job". With more than one job ticked, the men are
+  split between those jobs before filling starts, so each job draws from its own
+  set and nobody is moved between locations. It widens to the full roster only
+  when none of a job's own men can work a day.
+- Added a "Both" choice beside Job leads and Crew. Leads go on every ticked job
+  first, then crew, in one run.
+
+## 1.26.1 — 2026-12-09
+
+- "Spread days evenly" now counts a lead's turns on the job being filled, not
+  his days everywhere. Work he does on other jobs no longer pushes him to the
+  back of the queue, so the leads take turns evenly on each job.
+
+## 1.26.0 — 2026-12-09
+
+- Fairness no longer counts a lead's total days against him the way it does for
+  crew. Filling BOP and Tower first left Magnuson with no days on the books, so
+  February was handed to him until he caught up.
+
 ## 1.25.1 — 2026-12-09
 
 - Fixed: the handover man only appeared when crew were being filled, so a

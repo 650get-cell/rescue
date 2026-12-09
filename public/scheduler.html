@@ -365,6 +365,7 @@
       <div style="display:flex;gap:20px;font-size:13px;">
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="autoRole" value="lead" checked> Job leads</label>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="autoRole" value="crew"> Crew</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="autoRole" value="both"> Both</label>
       </div>
     </div>
     <div class="modal-field">
@@ -1897,6 +1898,7 @@ function buildMonthBlock(y,m){
             s.style.background=p.bg; s.style.color=p.text; s.style.borderLeftColor=p.banner;
             s.dataset.job=job.id;
             const ns=document.createElement('span'); ns.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; ns.textContent=emp.name;
+            if (leadOnDay(y, m, job.id, day) === emp.id) { ns.style.fontWeight='700'; s.title='Job lead'; }
             s.appendChild(ns);
             const rm=document.createElement('span'); rm.className='slot-remove'; rm.textContent='Clear';
             rm.addEventListener('click',ev=>{ ev.stopPropagation(); delete asgn[key]; saveState(); rerenderAt(y,m); updateStatus(); });
@@ -2175,6 +2177,7 @@ const AUTO_RULE_DEFAULTS = {
   leadDaysOff:    1,      // days off after a lead finishes
   leadsMoreShifts:true,   // leads accumulate more days than crew
   evenShifts:     true,   // even out day counts across crew (low priority)
+  stayOnJob:      true,   // across the ticked jobs, keep a man on the one he starts on
   concurrentOnly: true,   // only count jobs running in the same window
 };
 
@@ -2282,8 +2285,10 @@ const AUTO_RULE_UI = [
   { key:'crewMaxRun',      label:'Maximum days in a row', unit:'days', num:true,
     hint:'A hard stop. Leave it blank and the minimum above is the run.' },
   { key:'evenShifts',      label:'Spread days evenly across the crew',
-    hint:'Men with the fewest days so far get picked first.' },
+    hint:'Crew with the fewest days so far get picked first, counting every job. Leads are evened out too, but only on the job being filled, so work elsewhere does not push a lead to the back of the queue here.' },
   { head:'Both' },
+  { key:'stayOnJob',       label:'Keep a man on one job',
+    hint:'Across the jobs ticked for this run, a man stays on whichever one he starts on instead of being moved between locations. Bends only when nobody else is available.' },
   { key:'concurrentOnly',  label:'Ignore days worked on jobs that have already finished',
     hint:'Only days on jobs still running count towards a man\'s total.' },
 ];
@@ -2367,21 +2372,65 @@ function runAutoAssign() {
   closeAutoModalDirect();
   if (ids.length === 0) { alert('No jobs ticked.'); return; }
 
+  // Keep a man on one job: split the men between the ticked jobs up front, so
+  // each job draws from its own set instead of all of them sharing one pool.
+  let reserved = null;
+  if (ruleOn('stayOnJob') && ids.length > 1) {
+    reserved = {};
+    ids.forEach(id => reserved[id] = new Set());
+
+    // Only jobs whose dates overlap compete for men. Jobs that never run at the
+    // same time can use the same people, so they are dealt separately.
+    const span = {};
+    ids.forEach(id => {
+      const j = jobById(id);
+      span[id] = [new Date(j.startDate + 'T00:00:00').getTime(),
+                  new Date(j.endDate + 'T00:00:00').getTime()];
+    });
+    const overlaps = (a, b) => span[a][0] <= span[b][1] && span[b][0] <= span[a][1];
+
+    const group = {}, groups = [];
+    ids.forEach(id => {
+      if (group[id] !== undefined) return;
+      const g = groups.length, queue = [id];
+      groups.push([]);
+      while (queue.length) {
+        const cur = queue.shift();
+        if (group[cur] !== undefined) continue;
+        group[cur] = g; groups[g].push(cur);
+        ids.forEach(o => { if (group[o] === undefined && overlaps(cur, o)) queue.push(o); });
+      }
+    });
+
+    const act = state.employees.filter(e => e.active !== false);
+    groups.forEach(members => {
+      const deal = list => list.forEach((e, i) => reserved[members[i % members.length]].add(e.id));
+      deal(act.filter(e => e.lead));
+      deal(act.filter(e => !e.lead));
+    });
+  }
+
+  // Leads go on every ticked job first, then crew, so lead cover is settled
+  // before crew start using people up.
+  const passes = role === 'both' ? ['lead', 'crew'] : [role];
   const lines = [];
-  ids.forEach(id => {
-    const job = jobById(id);
-    if (!job || !job.startDate || !job.endDate) return;
-    const r = fillOneJob(job, role);
-    lines.push(`${job.clientName} — ${role === 'lead' ? 'job leads' : 'crew'}: ${r.placed} placed.`);
-    r.notes.slice(0, 6).forEach(n => lines.push('    ' + n));
-    if (r.notes.length > 6) lines.push(`    …and ${r.notes.length - 6} more.`);
+  passes.forEach(pass => {
+    ids.forEach(id => {
+      const job = jobById(id);
+      if (!job || !job.startDate || !job.endDate) return;
+      const r = fillOneJob(job, pass, ids, reserved ? reserved[id] : null);
+      lines.push(`${job.clientName} — ${pass === 'lead' ? 'job leads' : 'crew'}: ${r.placed} placed.`);
+      r.notes.slice(0, 6).forEach(n => lines.push('    ' + n));
+      if (r.notes.length > 6) lines.push(`    …and ${r.notes.length - 6} more.`);
+    });
   });
   saveState();
   renderAll();
   alert(lines.join('\n'));
 }
 
-function fillOneJob(job, role) {
+function fillOneJob(job, role, scopeJobIds, reservedIds) {
+  const scope = new Set(scopeJobIds || [job.id]);
 
   // ---- dates the job actually works
   const start = new Date(job.startDate + 'T00:00:00');
@@ -2429,6 +2478,34 @@ function fillOneJob(job, role) {
   }
 
   function totalDays(empId) { return workedDates(empId).length; }
+
+  // A lead's turns are counted on THIS job only, so work he does elsewhere
+  // does not push him to the back of the queue here.
+  // Days he already has on the OTHER jobs ticked for this run.
+  function daysOnOtherTickedJobs(empId) {
+    let n = 0;
+    for (const mkk of monthsTouched) {
+      const [yp, mp] = mkk.split('_').map(Number);
+      const a = getA(yp, mp);
+      for (const k of Object.keys(a)) {
+        if (+k.split('_')[0] !== empId) continue;
+        if (a[k] !== job.id && scope.has(a[k])) n++;
+      }
+    }
+    return n;
+  }
+
+  function daysOnThisJob(empId) {
+    let n = 0;
+    for (const mkk of monthsTouched) {
+      const [yp, mp] = mkk.split('_').map(Number);
+      const a = getA(yp, mp);
+      for (const k of Object.keys(a)) {
+        if (+k.split('_')[0] === empId && a[k] === job.id) n++;
+      }
+    }
+    return n;
+  }
 
   // Length of his unbroken run up to the day before dt, counted in the job's own
   // working days. A Mon-Fri job must not have the run reset by every weekend.
@@ -2516,12 +2593,14 @@ function fillOneJob(job, role) {
     let s = 0;
     if (incumbentId && emp.id === incumbentId) s -= 1000;                   // continuity wins
     if (prev && assignedOn(emp.id, prev) === job.id) s -= 300;              // worked here yesterday
-    if (ruleOn('evenShifts')) s += totalDays(emp.id) * 10;
+    if (ruleOn('evenShifts')) s += (isLead(emp) ? daysOnThisJob(emp.id) : totalDays(emp.id)) * 10;
     if (slot === 'lead') {
       if (ruleOn('leadsMoreShifts') && isLead(emp)) s -= 25;                // leads carry more
     } else if (isLead(emp)) {
       s += 400;                        // crew seats go to crew unless nobody else is free
     }
+    if (ruleOn('stayOnJob') && daysOnThisJob(emp.id) === 0
+        && daysOnOtherTickedJobs(emp.id) > 0) s += 800;
     if (emp.dep) s += 5;
     return s;
   }
@@ -2549,7 +2628,9 @@ function fillOneJob(job, role) {
     if (role !== 'crew') {
       const leadStillOn = existingLeadId !== undefined && assignedOn(existingLeadId, dt) === job.id;
       if (!leadStillOn && ruleOn('leadEachDay')) {
-        const leads = pool.filter(e => isLead(e) && eligible(e, dt));
+        let leads = pool.filter(e => isLead(e) && eligible(e, dt)
+                                     && (!reservedIds || reservedIds.has(e.id)));
+        if (leads.length === 0) leads = pool.filter(e => isLead(e) && eligible(e, dt));
         const inc = prevLeadId ? leads.find(e => e.id === prevLeadId) : null;
 
         let chosen = inc || best(leads, dt, prev, prevLeadId, 'lead');
@@ -2598,7 +2679,10 @@ function fillOneJob(job, role) {
           ? pool.find(e => assignedOn(e.id, prev) === job.id && e.id !== existingLeadId
                            && !isLead(e) && eligible(e, dt))
           : null;
-        const cands = pool.filter(e => e.id !== existingLeadId && eligible(e, dt));
+
+        let cands = pool.filter(e => e.id !== existingLeadId && eligible(e, dt)
+                                     && (!reservedIds || reservedIds.has(e.id)));
+        if (cands.length === 0) cands = pool.filter(e => e.id !== existingLeadId && eligible(e, dt));
         let chosen = best(cands, dt, prev, incumbent ? incumbent.id : null, 'crew');
         // hold a crew member in place until he has done his minimum run
         if (ruleOn('crewMinStint') && incumbent && !atMaxRun(incumbent, dt)
