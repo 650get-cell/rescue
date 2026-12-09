@@ -12,6 +12,20 @@ here describing what changed.
 
 ---
 
+## 1.24.0 — 2026-12-09
+
+- The handover now runs the other way round: on the outgoing lead's LAST day the
+  man taking over works beside him as crew, learning the job, and takes the spot
+  the next day. Renamed that rule "Next lead works the last day as crew".
+- Fixed: a run was counted in calendar days, so on a Mon-Fri job every weekend
+  reset the count and a limit of 7 was never reached. Runs are now counted in
+  the job's own working days.
+- With Maximum left blank the Minimum is now the whole run: set 7 and a lead
+  works 7 days, not 7-and-onwards.
+- Fixed: the handover man was worked out while filling the lead spot but placed
+  while filling crew, so running Lead and Crew separately never produced one.
+  It is now read off the leads already on the calendar and works either way.
+
 ## 1.23.0 — 2026-12-09
 
 - Every rule now carries a line underneath saying what happens when it is ticked.

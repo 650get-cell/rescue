@@ -2267,13 +2267,13 @@ const AUTO_RULE_UI = [
   { key:'fillAnyway',      label:'If no lead is free, use whoever is available',
     hint:'Stops a day being left empty. Unticked, the day stays open and is listed when the run finishes.' },
   { key:'leadMinStint',    label:'Minimum days in a row', unit:'days', num:true,
-    hint:'A lead keeps the lead spot this many days before anyone takes over.' },
+    hint:'His whole run on the job. He leads until his last day, then works that last day as crew while the new lead takes over.' },
   { key:'leadMaxRun',      label:'Maximum days in a row', unit:'days', num:true,
-    hint:'A lead comes off after this many days, even if he is still available.' },
+    hint:'A hard stop. Leave it blank and the minimum above is the run: set 7 there and he works 7 days, not more.' },
   { key:'leadDaysOff',     label:'Days off before a lead works again', unit:'days', num:true, min:0,
     hint:'Once a lead comes off, he is not used again until this many days have passed.' },
-  { key:'leadCarryover',   label:'On a lead change the old lead works one more day as crew',
-    hint:'The outgoing lead works the changeover day beside the new one, so the job is not handed over cold.' },
+  { key:'leadCarryover',   label:'Next lead works the last day as crew',
+    hint:'On the outgoing lead\'s last day the man taking over works beside him as crew, learning the job before he takes the spot the next day.' },
   { key:'leadsMoreShifts', label:'Leads get more days than crew',
     hint:'When two men fit equally well, the lead is picked.' },
   { key:'leadSwapDay',     label:'Change leads only on', day:true,
@@ -2282,7 +2282,7 @@ const AUTO_RULE_UI = [
   { key:'crewMinStint',    label:'Minimum days in a row', unit:'days', num:true,
     hint:'A crew member stays on this many days before he is swapped out.' },
   { key:'crewMaxRun',      label:'Maximum days in a row', unit:'days', num:true,
-    hint:'A crew member comes off after this many days, even if he is still available.' },
+    hint:'A hard stop. Leave it blank and the minimum above is the run.' },
   { key:'evenShifts',      label:'Spread days evenly across the crew',
     hint:'Men with the fewest days so far get picked first.' },
   { head:'Both' },
@@ -2420,11 +2420,17 @@ function runAutoAssign() {
 
   function totalDays(empId) { return workedDates(empId).length; }
 
-  // Length of the unbroken run of days ending the day before dt.
+  // Length of his unbroken run up to the day before dt, counted in the job's own
+  // working days. A Mon-Fri job must not have the run reset by every weekend.
   function runEndingBefore(empId, dt) {
     const days = new Set(workedDates(empId));
-    let n = 0, t = dt.t - DAY;
-    while (days.has(t)) { n++; t -= DAY; }
+    let i = activeDates.findIndex(d => d.t === dt.t);
+    if (i < 0) return 0;
+    let n = 0;
+    for (let k = i - 1; k >= 0; k--) {
+      if (!days.has(activeDates[k].t)) break;
+      n++;
+    }
     return n;
   }
   // Days since this person last worked (null if never).
@@ -2458,10 +2464,18 @@ function runAutoAssign() {
   const maxRunFor = e => isLead(e) ? 'leadMaxRun' : 'crewMaxRun';
 
   // Has he already worked as many days in a row as he is allowed?
+  // With no maximum set, the minimum IS the run: 7 means 7 days, not 7-and-on.
+  function capFor(emp) {
+    const maxKey = isLead(emp) ? 'leadMaxRun' : 'crewMaxRun';
+    if (ruleOn(maxKey)) return ruleVal(maxKey);
+    const minKey = isLead(emp) ? 'leadMinStint' : 'crewMinStint';
+    if (ruleOn(minKey)) return ruleVal(minKey);
+    return null;
+  }
   function atMaxRun(emp, dt) {
-    const key = maxRunFor(emp);
-    if (!ruleOn(key)) return false;
-    return runEndingBefore(emp.id, dt) >= ruleVal(key);
+    const cap = capFor(emp);
+    if (cap === null) return false;
+    return runEndingBefore(emp.id, dt) >= cap;
   }
 
   function eligible(emp, dt) {
@@ -2527,38 +2541,18 @@ function runAutoAssign() {
       if (!leadStillOn && ruleOn('leadEachDay')) {
         const leads = pool.filter(e => isLead(e) && eligible(e, dt));
         const inc = prevLeadId ? leads.find(e => e.id === prevLeadId) : null;
-        const belowMin = !!(inc && ruleOn('leadMinStint') && !atMaxRun(inc, dt)
-          && runEndingBefore(inc.id, dt) < ruleVal('leadMinStint'));
-        let chosen;
-        if (ruleOn('leadSwapDay')) {
-          const swapToday = new Date(dt.y, dt.m, dt.d).getDay() === ruleVal('leadSwapDay');
-          if (swapToday && !belowMin) {
-            // changeover day: hand the spot to someone else if anyone else can take it
-            chosen = best(leads.filter(e => e.id !== prevLeadId), dt, prev, null, 'lead') || inc;
-          } else {
-            // any other day: whoever is on it stays on it
-            chosen = inc || best(leads, dt, prev, prevLeadId, 'lead');
-          }
-        } else {
-          chosen = belowMin ? inc : best(leads, dt, prev, prevLeadId, 'lead');
-        }
+
+        let chosen = inc || best(leads, dt, prev, prevLeadId, 'lead');
         if (!chosen && ruleOn('fillAnyway')) {
           const anyone = pool.filter(e => eligible(e, dt));
           chosen = best(anyone, dt, prev, prevLeadId, 'lead');
           if (chosen) notes.push(`${dt.m + 1}/${dt.d}: no lead free — filled with ${chosen.name}.`);
         }
+
         if (chosen && slotsUsed(job.id, dt) < teamSize) {
           place(chosen, dt, true);
           existingLeadId = chosen.id;
           placed++;
-          // handover: yesterday's lead rides along one day as crew
-          if (ruleOn('leadCarryover') && prevLeadId && prevLeadId !== chosen.id) {
-            const outgoing = state.employees.find(e => e.id === prevLeadId);
-            if (outgoing && canHandOver(outgoing, dt) && slotsUsed(job.id, dt) < teamSize) {
-              place(outgoing, dt, false);
-              placed++;
-            }
-          }
         } else if (!chosen) {
           notes.push(`${dt.m + 1}/${dt.d}: nobody available for the lead slot.`);
         }
@@ -2567,6 +2561,15 @@ function runAutoAssign() {
 
     // ---- crew slots
     if (role !== 'lead') {
+      if (ruleOn('leadCarryover') && slotsUsed(job.id, dt) < teamSize) {
+        const todayLead = leadOnDay(dt.y, dt.m, job.id, dt.d);
+        const next = activeDates[i + 1];
+        const nextLead = next ? leadOnDay(next.y, next.m, job.id, next.d) : undefined;
+        if (todayLead !== undefined && nextLead !== undefined && nextLead !== todayLead) {
+          const u = pool.find(e => e.id === nextLead && eligible(e, dt));
+          if (u) { place(u, dt, false); placed++; }
+        }
+      }
       while (slotsUsed(job.id, dt) < teamSize) {
         const incumbent = prev
           ? pool.find(e => assignedOn(e.id, prev) === job.id && e.id !== existingLeadId
