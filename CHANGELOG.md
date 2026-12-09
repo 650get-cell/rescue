@@ -12,6 +12,12 @@ here describing what changed.
 
 ---
 
+## 1.25.1 — 2026-12-09
+
+- Fixed: the handover man only appeared when crew were being filled, so a
+  leads-only run never showed the overlap. He is now placed on either run, and
+  not twice when both are used.
+
 ## 1.25.0 — 2026-12-09
 
 - Auto-Assign takes several jobs at once. The job dropdown is now a tick list of

@@ -2563,6 +2563,18 @@ function fillOneJob(job, role) {
           place(chosen, dt, true);
           existingLeadId = chosen.id;
           placed++;
+          // If this is the outgoing lead's last day, sit the man taking over
+          // beside him now, so the overlap shows even on a leads-only run.
+          if (ruleOn('leadCarryover') && inc && chosen.id === inc.id) {
+            const cap = capFor(inc);
+            const lastDay = ruleOn('leadSwapDay')
+              ? new Date(dt.y, dt.m, dt.d).getDay() === ruleVal('leadSwapDay')
+              : (cap !== null && runEndingBefore(inc.id, dt) === cap - 1);
+            if (lastDay && slotsUsed(job.id, dt) < teamSize) {
+              const u = best(leads.filter(e => e.id !== chosen.id), dt, prev, null, 'lead');
+              if (u) { place(u, dt, false); placed++; }
+            }
+          }
         } else if (!chosen) {
           notes.push(`${dt.m + 1}/${dt.d}: nobody available for the lead slot.`);
         }
@@ -2575,7 +2587,8 @@ function fillOneJob(job, role) {
         const todayLead = leadOnDay(dt.y, dt.m, job.id, dt.d);
         const next = activeDates[i + 1];
         const nextLead = next ? leadOnDay(next.y, next.m, job.id, next.d) : undefined;
-        if (todayLead !== undefined && nextLead !== undefined && nextLead !== todayLead) {
+        if (todayLead !== undefined && nextLead !== undefined && nextLead !== todayLead
+            && assignedOn(nextLead, dt) === undefined) {
           const u = pool.find(e => e.id === nextLead && eligible(e, dt));
           if (u) { place(u, dt, false); placed++; }
         }
