@@ -12,6 +12,14 @@ here describing what changed.
 
 ---
 
+## 1.25.0 — 2026-12-09
+
+- Auto-Assign takes several jobs at once. The job dropdown is now a tick list of
+  active jobs with All / None buttons, plus a Job leads / Crew choice. Ticked
+  jobs are filled in the order they are listed, each one seeing the men already
+  placed by the ones before it.
+- The result names each job and what it placed, with any days it came up short.
+
 ## 1.24.0 — 2026-12-09
 
 - The handover now runs the other way round: on the outgoing lead's LAST day the

@@ -355,10 +355,17 @@
 <div class="modal-overlay" id="autoModal" onclick="closeAutoModal(event)">
   <div class="modal">
     <div class="modal-title">Auto-Assign</div>
-    <div class="modal-sub" id="autoSub">Pick which job/slot to fill.</div>
+    <div class="modal-sub" id="autoSub">Tick the jobs, pick which seat you are filling.</div>
     <div class="modal-field">
-      <label>Job — Slot</label>
-      <select id="autoSlotSelect"></select>
+      <label>Jobs to fill</label>
+      <div id="autoJobsBox" style="border:1px solid var(--border);border-radius:6px;padding:6px 10px;max-height:160px;overflow-y:auto;background:var(--surface2);"></div>
+    </div>
+    <div class="modal-field">
+      <label>Filling</label>
+      <div style="display:flex;gap:20px;font-size:13px;">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="autoRole" value="lead" checked> Job leads</label>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="autoRole" value="crew"> Crew</label>
+      </div>
     </div>
     <div class="modal-field">
       <label>Rules to apply</label>
@@ -2213,37 +2220,27 @@ function isLead(emp) { return !!emp.lead; }
 // ----------------------------------------------------------------
 function autoAssignPrompt() {
   const modal = document.getElementById('autoModal');
-  const sel = document.getElementById('autoSlotSelect');
-  sel.innerHTML = '';
-  const opts = [];
-  const groups = [];
-  state.jobs.forEach(j => {
-    if (j.active === false) return;
-    if (!j.startDate || !j.endDate) return;
-    const us = d => { const [y,m,dd] = String(d).split('-'); return `${+m}/${+dd}/${y}`; };
-    const g = { head: `${j.clientName}  (${us(j.startDate)} → ${us(j.endDate)})`, items: [] };
-    g.items.push({ jobId: j.id, role: 'lead', label: 'Lead' });
-    g.items.push({ jobId: j.id, role: 'crew', label: 'Crew' });
-    groups.push(g);
-    opts.push(...g.items);
-  });
-  if (opts.length === 0) {
+  const box = document.getElementById('autoJobsBox');
+  const jobs = state.jobs.filter(j => j.active !== false && j.startDate && j.endDate);
+  if (jobs.length === 0) {
     alert('No active jobs have a date range. Create a job and set its start/end dates first.');
     return;
   }
-  let n = 0;
-  groups.forEach(g => {
-    const og = document.createElement('optgroup');
-    og.label = g.head;
-    g.items.forEach(it => {
-      const opt = document.createElement('option');
-      opt.value = n++;
-      opt.textContent = it.label;
-      og.appendChild(opt);
-    });
-    sel.appendChild(og);
-  });
-  sel.dataset.opts = JSON.stringify(opts);
+  const us = d => { const [y,m,dd] = String(d).split('-'); return `${+m}/${+dd}/${y}`; };
+  box.innerHTML = jobs.map(j => `
+    <label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
+      <input type="checkbox" data-auto-job="${j.id}" ${j.id === state.activeJobId ? 'checked' : ''} style="cursor:pointer;">
+      <span style="flex:1;">${escapeHtml(j.clientName)}</span>
+      <span style="color:var(--muted);">${us(j.startDate)} &rarr; ${us(j.endDate)}</span>
+    </label>`).join('')
+    + `<div style="display:flex;gap:10px;padding:6px 0 2px;border-top:1px solid var(--border);margin-top:6px;">
+         <button type="button" id="autoJobsAll" style="font-size:11px;padding:2px 8px;border:1px solid var(--border);background:transparent;border-radius:4px;cursor:pointer;">All</button>
+         <button type="button" id="autoJobsNone" style="font-size:11px;padding:2px 8px;border:1px solid var(--border);background:transparent;border-radius:4px;cursor:pointer;">None</button>
+         <span style="font-size:11px;color:var(--muted);align-self:center;">Filled in the order listed.</span>
+       </div>`;
+  const setAll = v => box.querySelectorAll('input[data-auto-job]').forEach(c => c.checked = v);
+  box.querySelector('#autoJobsAll').addEventListener('click', () => setAll(true));
+  box.querySelector('#autoJobsNone').addEventListener('click', () => setAll(false));
 
   renderAutoRules();
 
@@ -2257,6 +2254,7 @@ function autoAssignPrompt() {
   }
   modal.classList.add('open');
 }
+
 function closeAutoModal(e) { if (e.target === document.getElementById('autoModal')) closeAutoModalDirect(); }
 function closeAutoModalDirect() { document.getElementById('autoModal').classList.remove('open'); }
 
@@ -2362,16 +2360,28 @@ function ruleVal(key) { return autoRules()[key]; }
 // Engine
 // ----------------------------------------------------------------
 function runAutoAssign() {
-  const sel = document.getElementById('autoSlotSelect');
-  const idx = parseInt(sel.value);
-  const opts = JSON.parse(sel.dataset.opts);
-  const pick = opts[idx];
+  const ids = Array.from(document.querySelectorAll('#autoJobsBox input[data-auto-job]:checked'))
+                   .map(c => +c.dataset.autoJob);
+  const roleEl = document.querySelector('input[name="autoRole"]:checked');
+  const role = roleEl ? roleEl.value : 'lead';
   closeAutoModalDirect();
-  if (!pick) return;
+  if (ids.length === 0) { alert('No jobs ticked.'); return; }
 
-  const job = jobById(pick.jobId);
-  if (!job || !job.startDate || !job.endDate) return;
-  const role = pick.role;
+  const lines = [];
+  ids.forEach(id => {
+    const job = jobById(id);
+    if (!job || !job.startDate || !job.endDate) return;
+    const r = fillOneJob(job, role);
+    lines.push(`${job.clientName} — ${role === 'lead' ? 'job leads' : 'crew'}: ${r.placed} placed.`);
+    r.notes.slice(0, 6).forEach(n => lines.push('    ' + n));
+    if (r.notes.length > 6) lines.push(`    …and ${r.notes.length - 6} more.`);
+  });
+  saveState();
+  renderAll();
+  alert(lines.join('\n'));
+}
+
+function fillOneJob(job, role) {
 
   // ---- dates the job actually works
   const start = new Date(job.startDate + 'T00:00:00');
@@ -2592,17 +2602,7 @@ function runAutoAssign() {
     }
   }
 
-  saveState();
-  renderAll();
-
-  let msg = `${job.clientName}: ${placed} placement(s) across ${monthsTouched.size} month(s).`;
-  if (notes.length) {
-    const shown = notes.slice(0, 12);
-    msg += `\n\nWhere it had to compromise:\n` + shown.join('\n');
-    if (notes.length > shown.length) msg += `\n…and ${notes.length - shown.length} more.`;
-  }
-  if (placed === 0 && notes.length === 0) msg = 'Nothing filled — every slot was already covered.';
-  alert(msg);
+  return { placed, notes };
 }
 
 // ================================================================
