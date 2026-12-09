@@ -12,6 +12,20 @@ here describing what changed.
 
 ---
 
+## 1.30.0 — 2026-12-09
+
+- Each calendar day now shows how many men are still free at the bottom of the
+  cell — men who marked that day available, are not excluded for the month, and
+  are not already working anything that day.
+- New "Who is free" button beside Show all, which lists those names under every
+  day at once.
+
+## 1.29.0 — 2026-12-09
+
+- New Shift Counts button. Tick any active jobs and it lists every man with his
+  days on each of those jobs and his total, most to least, leads in bold.
+  Untick a job and the table redraws.
+
 ## 1.28.0 — 2026-12-09
 
 - "Keep a man on one job" now only splits the men between jobs whose dates

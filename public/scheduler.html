@@ -173,6 +173,10 @@
   .slot.filled:hover { opacity:.85; }
   .slot.empty-slot { background:var(--slot-empty); color:var(--muted); border:1px dashed var(--border); font-size:10px; cursor:pointer; font-style:italic; }
   .slot.empty-slot:hover { background:#fff8e6; border-color:var(--accent); color:var(--accent); }
+  .day-free { margin-top:4px; padding-top:4px; border-top:1px dotted var(--border); }
+  .day-free-count { font-size:10px; font-weight:600; letter-spacing:.03em; color:var(--muted); }
+  .day-free-count.none { opacity:.55; font-weight:400; font-style:italic; }
+  .day-free-names { font-size:10px; line-height:1.5; color:var(--muted); margin-top:2px; }
   .slot-remove { font-size:10px; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
     margin-left:auto; cursor:pointer; flex-shrink:0; padding:2px 7px; border-radius:4px;
     background:rgba(255,255,255,0.55); border:1px solid rgba(0,0,0,0.18); line-height:1.5; }
@@ -277,6 +281,7 @@
   <div class="header-actions">
     <button class="btn btn-accent" onclick="autoAssignPrompt()">Auto-Assign</button>
     <button class="btn btn-ghost" onclick="consolidate()">Consolidate</button>
+    <button class="btn btn-ghost" onclick="openShiftCounts()">Shift Counts</button>
     <button class="btn btn-ghost" onclick="clearAllForJob()">Clear All</button>
     <button class="btn btn-ghost" onclick="openInactiveModal()" id="inactiveBtn">Inactive Jobs</button>
     <button class="btn btn-ghost" onclick="openManageCrewModal()">Manage Crew</button>
@@ -379,6 +384,22 @@
     <div class="modal-actions">
       <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="closeAutoModalDirect()">Cancel</button>
       <button class="btn btn-accent" onclick="runAutoAssign()">Run</button>
+    </div>
+  </div>
+</div>
+
+<!-- Shift counts modal -->
+<div class="modal-overlay" id="shiftModal" onclick="closeShiftModal(event)">
+  <div class="modal" style="width:620px;max-width:95vw;">
+    <div class="modal-title">Shift Counts</div>
+    <div class="modal-sub">Days each man is scheduled on the jobs you tick.</div>
+    <div class="modal-field">
+      <label>Jobs</label>
+      <div id="shiftJobsBox" style="border:1px solid var(--border);border-radius:6px;padding:6px 10px;max-height:150px;overflow-y:auto;background:var(--surface2);"></div>
+    </div>
+    <div id="shiftTable" style="max-height:340px;overflow-y:auto;"></div>
+    <div class="modal-actions">
+      <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="closeShiftModalDirect()">Done</button>
     </div>
   </div>
 </div>
@@ -606,6 +627,7 @@ let state = {
 let selectedEmpIds = new Set();
 let NUM_MONTHS = 4;
 let expandAll = false;
+let showAvailNames = false;
 let modalYear=null, modalMonth=null, modalDay2=null;
 
 // Active month context
@@ -1843,7 +1865,13 @@ function buildMonthBlock(y,m){
   expBtn.className='expand-btn'+(expandAll?' on':'');
   expBtn.textContent=expandAll?'▲ Collapse':'▼ Show all';
   expBtn.addEventListener('click',()=>{ expandAll=!expandAll; renderAllCalendars(); });
-  calTop.appendChild(expBtn); block.appendChild(calTop);
+  calTop.appendChild(expBtn);
+  const availBtn=document.createElement('button');
+  availBtn.className='expand-btn'+(showAvailNames?' on':'');
+  availBtn.textContent=showAvailNames?'▲ Hide who is free':'▼ Who is free';
+  availBtn.addEventListener('click',()=>{ showAvailNames=!showAvailNames; renderAllCalendars(); });
+  calTop.appendChild(availBtn);
+  block.appendChild(calTop);
 
   const grid=document.createElement('div'); grid.className='calendar-grid';
   DAY_NAMES.forEach(d=>{ const h=document.createElement('div'); h.className='day-header'; h.textContent=d; grid.appendChild(h); });
@@ -1937,6 +1965,30 @@ function buildMonthBlock(y,m){
 
     body.appendChild(buildSlots('day'));
     cell.appendChild(body);
+
+    // Who is still free this day: submitted available, not excluded for the
+    // month, and not already working anything.
+    (function(){
+      const asgnD = getA(y,m);
+      const exclD = new Set(getExclMonth(y,m));
+      const busyD = new Set();
+      for (const k of Object.keys(asgnD)) {
+        const [eid, dd] = k.split('_');
+        if (+dd === day) busyD.add(+eid);
+      }
+      const free = sortedEmps().filter(e => e.active !== false
+        && !exclD.has(e.id) && !busyD.has(e.id)
+        && getAvDays(y,m,e.id).includes(day));
+      const foot=document.createElement('div');
+      foot.className='day-free';
+      if (free.length === 0) {
+        foot.innerHTML = `<span class="day-free-count none">none free</span>`;
+      } else {
+        foot.innerHTML = `<span class="day-free-count">${free.length} available</span>`
+          + (showAvailNames ? `<div class="day-free-names">${free.map(e=>escapeHtml(e.name)).join('<br>')}</div>` : '');
+      }
+      cell.appendChild(foot);
+    })();
 
     cell.addEventListener('click',()=>openDayModal(y,m,day));
     grid.appendChild(cell);
@@ -2700,6 +2752,74 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
   }
 
   return { placed, notes };
+}
+
+// ================================================================
+// SHIFT COUNTS — days per man across the jobs you tick
+// ================================================================
+function openShiftCounts() {
+  const jobs = state.jobs.filter(j => j.active !== false);
+  if (jobs.length === 0) { alert('No active jobs.'); return; }
+  const box = document.getElementById('shiftJobsBox');
+  const us = d => { if (!d) return ''; const [y,m,dd] = String(d).split('-'); return `${+m}/${+dd}/${y}`; };
+  box.innerHTML = jobs.map(j => `
+    <label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
+      <input type="checkbox" data-shift-job="${j.id}" checked style="cursor:pointer;">
+      <span style="flex:1;">${escapeHtml(j.clientName)}</span>
+      <span style="color:var(--muted);">${us(j.startDate)} &rarr; ${us(j.endDate)}</span>
+    </label>`).join('');
+  box.querySelectorAll('input[data-shift-job]').forEach(c =>
+    c.addEventListener('change', renderShiftTable));
+  renderShiftTable();
+  document.getElementById('shiftModal').classList.add('open');
+}
+function closeShiftModal(e){ if(e.target===document.getElementById('shiftModal')) closeShiftModalDirect(); }
+function closeShiftModalDirect(){ document.getElementById('shiftModal').classList.remove('open'); }
+
+function renderShiftTable() {
+  const ids = Array.from(document.querySelectorAll('#shiftJobsBox input[data-shift-job]:checked'))
+                   .map(c => +c.dataset.shiftJob);
+  const el = document.getElementById('shiftTable');
+  if (ids.length === 0) { el.innerHTML = '<div class="empty-msg" style="padding:16px;">No jobs ticked.</div>'; return; }
+
+  const jobs = ids.map(id => jobById(id)).filter(Boolean);
+  const per = {}, leadDays = {};
+  state.employees.forEach(e => { per[e.id] = {}; leadDays[e.id] = 0; });
+  for (const mkk of Object.keys(state.assignments || {})) {
+    const [yp, mp] = mkk.split('_').map(Number);
+    const a = state.assignments[mkk];
+    const L = (state.leadOf && state.leadOf[mkk]) || {};
+    for (const k of Object.keys(a)) {
+      const [eid, dd] = k.split('_');
+      const jid = a[k];
+      if (!ids.includes(jid) || !per[+eid]) continue;
+      per[+eid][jid] = (per[+eid][jid] || 0) + 1;
+      if (L[`${jid}_${dd}`] === +eid) leadDays[+eid]++;
+    }
+  }
+
+  const rows = state.employees
+    .map(e => ({ e, cells: jobs.map(j => per[e.id][j.id] || 0) }))
+    .map(r => ({ ...r, total: r.cells.reduce((a, b) => a + b, 0) }))
+    .filter(r => r.total > 0)
+    .sort((a, b) => b.total - a.total || a.e.name.localeCompare(b.e.name));
+
+  if (rows.length === 0) { el.innerHTML = '<div class="empty-msg" style="padding:16px;">Nobody is scheduled on these jobs yet.</div>'; return; }
+
+  const cols = `minmax(140px,1.4fr) ${jobs.map(()=>'minmax(70px,1fr)').join(' ')} 62px`;
+  let html = `<div style="display:grid;grid-template-columns:${cols};gap:6px;padding:4px 0 6px;border-bottom:2px solid #ccc;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700;">
+    <div>Name</div>${jobs.map(j=>`<div style="text-align:center;">${escapeHtml(j.clientName)}</div>`).join('')}<div style="text-align:center;">Total</div></div>`;
+  rows.forEach(r => {
+    const isLead = !!r.e.lead;
+    html += `<div style="display:grid;grid-template-columns:${cols};gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">
+      <div style="${isLead?'font-weight:700;':''}overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(r.e.name)}${isLead?' <span style="font-size:9px;font-weight:600;color:var(--muted);">LEAD</span>':''}</div>
+      ${r.cells.map(c=>`<div style="text-align:center;${c?'':'color:var(--border);'}">${c||'·'}</div>`).join('')}
+      <div style="text-align:center;font-weight:700;">${r.total}</div></div>`;
+  });
+  const leadTot = rows.filter(r=>r.e.lead).reduce((a,r)=>a+r.total,0);
+  const crewTot = rows.filter(r=>!r.e.lead).reduce((a,r)=>a+r.total,0);
+  html += `<div style="font-size:11px;color:var(--muted);padding:10px 2px 0;">${rows.length} men · ${leadTot} lead-side days · ${crewTot} crew days · ${leadTot+crewTot} in all</div>`;
+  el.innerHTML = html;
 }
 
 // ================================================================
