@@ -2543,6 +2543,12 @@ function runAutoAssign() {
   closeAutoModalDirect();
   if (ids.length === 0) { alert('No jobs ticked.'); return; }
 
+  // Leads go on every ticked job first, then crew, so lead cover is settled
+  // before crew start using people up.
+  const passes = role === 'both' ? ['lead', 'crew'] : [role];
+
+  snapshotSchedule(`Auto-Assign — ${ids.length} job${ids.length!==1?'s':''}, ${role === 'both' ? 'leads and crew' : (role === 'lead' ? 'job leads' : 'crew')}`);
+
   const lines = [];
   passes.forEach(pass => {
     ids.forEach(id => {

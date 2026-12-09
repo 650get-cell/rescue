@@ -12,6 +12,12 @@ here describing what changed.
 
 ---
 
+## 1.35.2 — 2026-12-09
+
+- Fixed: Auto-Assign did nothing when Run was pressed. Removing the
+  keep-a-man-on-one-job rule in 1.33.0 also removed two lines the Run button
+  needs. Restored, along with the History copy taken before each run.
+
 ## 1.35.1 — 2026-12-09
 
 - Assign menu reordered: Clear All moved to the bottom on its own, in red,
