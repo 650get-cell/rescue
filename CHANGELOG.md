@@ -12,6 +12,27 @@ here describing what changed.
 
 ---
 
+## 1.32.0 — 2026-12-09
+
+- Lock Dates. Pick a date and everything on or before it is frozen — Auto-Assign
+  skips it, Clear All leaves it alone, and the Clear buttons and open slots on
+  those days stop responding. Locked days are dimmed and tagged. Change or
+  remove the lock from the same box.
+- History. A copy of the whole schedule is kept before every Auto-Assign and
+  every Clear All, with what caused it and when. Restore puts one back, and
+  saves the current state first so a restore can itself be undone. The last 20
+  are kept.
+
+## 1.31.0 — 2026-12-09
+
+- Night shifts. A job can be set to run nights in its panel, with its own number
+  of men per night (blank uses the day team size).
+- The calendar shows a Nights block under the day crew on those jobs, with its
+  own lead in bold and its own open slots.
+- Auto-assign fills days then nights for each job it is given. Nobody is put on
+  both shifts the same day.
+- Clear All and Shift Counts both account for night assignments and night leads.
+
 ## 1.30.0 — 2026-12-09
 
 - Each calendar day now shows how many men are still free at the bottom of the

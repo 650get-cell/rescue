@@ -157,7 +157,12 @@
   .calendar-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
   .day-header { text-align:center; font-family:'Syne',sans-serif; font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--muted); padding:0 0 5px; text-transform:uppercase; }
 
-  .day-cell { background:var(--surface); border:1px solid var(--border); border-radius:6px; min-height:95px; padding:0; cursor:pointer; transition:border-color .15s; display:flex; flex-direction:column; overflow:hidden; }
+  .locked-day { opacity:.72; }
+  .locked-day .empty-slot { cursor:default; }
+  .lock-tag { position:absolute; top:3px; right:5px; font-size:8px; font-weight:700; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--muted); background:var(--surface2);
+    border:1px solid var(--border); border-radius:3px; padding:0 3px; z-index:2; }
+  .day-cell { position:relative; background:var(--surface); border:1px solid var(--border); border-radius:6px; min-height:95px; padding:0; cursor:pointer; transition:border-color .15s; display:flex; flex-direction:column; overflow:hidden; }
   .day-cell:hover { border-color:var(--muted); }
   .day-cell.empty { background:transparent; border-color:transparent; cursor:default; }
   .day-cell.today { border-color:#c01010; border-width:2px; }
@@ -173,6 +178,8 @@
   .slot.filled:hover { opacity:.85; }
   .slot.empty-slot { background:var(--slot-empty); color:var(--muted); border:1px dashed var(--border); font-size:10px; cursor:pointer; font-style:italic; }
   .slot.empty-slot:hover { background:#fff8e6; border-color:var(--accent); color:var(--accent); }
+  .night-label { font-size:9px; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--muted); margin:5px 0 2px; padding-top:4px; border-top:1px solid var(--border); }
   .day-free { margin-top:4px; padding-top:4px; border-top:1px dotted var(--border); }
   .day-free-count { font-size:10px; font-weight:600; letter-spacing:.03em; color:var(--muted); }
   .day-free-count.none { opacity:.55; font-weight:400; font-style:italic; }
@@ -281,6 +288,8 @@
   <div class="header-actions">
     <button class="btn btn-accent" onclick="autoAssignPrompt()">Auto-Assign</button>
     <button class="btn btn-ghost" onclick="consolidate()">Consolidate</button>
+    <button class="btn btn-ghost" onclick="openLockModal()" id="lockBtn">Lock Dates</button>
+    <button class="btn btn-ghost" onclick="openHistory()">History</button>
     <button class="btn btn-ghost" onclick="openShiftCounts()">Shift Counts</button>
     <button class="btn btn-ghost" onclick="clearAllForJob()">Clear All</button>
     <button class="btn btn-ghost" onclick="openInactiveModal()" id="inactiveBtn">Inactive Jobs</button>
@@ -384,6 +393,36 @@
     <div class="modal-actions">
       <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="closeAutoModalDirect()">Cancel</button>
       <button class="btn btn-accent" onclick="runAutoAssign()">Run</button>
+    </div>
+  </div>
+</div>
+
+<!-- Lock modal -->
+<div class="modal-overlay" id="lockModal" onclick="closeLockModal(event)">
+  <div class="modal" style="width:440px;">
+    <div class="modal-title">Lock Dates</div>
+    <div class="modal-sub">Everything on or before this date is frozen. Auto-Assign and Clear All leave it alone and you cannot change it by hand.</div>
+    <div class="modal-field">
+      <label>Locked through</label>
+      <input type="date" id="lockDateInput" class="range-input" style="width:100%;">
+    </div>
+    <div id="lockState" style="font-size:12px;color:var(--muted);"></div>
+    <div class="modal-actions">
+      <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="clearLock()">Remove lock</button>
+      <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="closeLockModalDirect()">Cancel</button>
+      <button class="btn btn-accent" onclick="applyLock()">Lock</button>
+    </div>
+  </div>
+</div>
+
+<!-- History modal -->
+<div class="modal-overlay" id="histModal" onclick="closeHistModal(event)">
+  <div class="modal" style="width:560px;max-width:95vw;">
+    <div class="modal-title">History</div>
+    <div class="modal-sub">A copy of the whole schedule is kept before each Auto-Assign and each Clear All. Restore puts one back.</div>
+    <div id="histBody" style="max-height:360px;overflow-y:auto;"></div>
+    <div class="modal-actions">
+      <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="closeHistModalDirect()">Done</button>
     </div>
   </div>
 </div>
@@ -619,6 +658,8 @@ let state = {
   excludedMonthly: {},
   leadOf: {},
   pinned: {},
+  history: [],
+  lockedThrough: null,
   autoRules: null,
   viewYear: new Date().getFullYear(),
   viewMonth: new Date().getMonth(),
@@ -666,6 +707,11 @@ function getExclMonth(y,m){ const k=mk(y,m); if(!state.excludedMonthly[k]) state
 
 function dimOf(y,m){ return new Date(y,m+1,0).getDate(); }
 function jobById(id){ return state.jobs.find(j=>j.id===id); }
+function shiftSize(job, shift){
+  if (shift === 'night') return Math.max(1, job.nightTeamSize || job.teamSize || 1);
+  return Math.max(1, job.teamSize || 1);
+}
+function jobRunsShift(job, shift){ return shift === 'night' ? !!job.nights : true; }
 function activeJobs() { return state.jobs.filter(j => j.active !== false); }
 function inactiveJobs() { return state.jobs.filter(j => j.active === false); }
 // Palette picks by position WITHIN the active list only — inactive jobs release their color
@@ -1060,6 +1106,17 @@ function renderJobConfig(){
       </div>
       <span style="font-size:12px;color:var(--muted);margin-left:6px;">${sz}-person team</span>
     </div>
+    <div style="font-size:11px;color:var(--muted);margin:2px 0 6px;letter-spacing:.08em;text-transform:uppercase;">Nights</div>
+    <div class="cfg-row" style="margin-bottom:10px;gap:8px;">
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;flex:1;">
+        <input type="checkbox" ${j.nights?'checked':''} onchange="setNights(this.checked)" style="cursor:pointer;">
+        <span>Runs a night shift</span>
+      </label>
+      <input type="number" min="1" max="9" value="${j.nightTeamSize||''}" placeholder="${sz}"
+        oninput="setNightSize(this.value)" title="How many per night. Blank uses the day team size."
+        style="width:46px;padding:4px 6px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;text-align:center;">
+      <span style="font-size:12px;color:var(--muted);">per night</span>
+    </div>
     ${(startDate&&endDate)?`<button class="panel-btn panel-clear" onclick="clearJobAssignments()">Clear all assignments</button>`:''}
     <button class="panel-btn" onclick="saveJobAndMinimize()" style="background:#1a1a1a;color:#fff;border:2px solid #1a1a1a;font-weight:700;border-radius:6px;margin-bottom:8px;">Save job</button>
     <button class="panel-btn panel-clear" onclick="setJobInactive()" style="margin-top:10px;">Set inactive (archive)</button>
@@ -1165,6 +1222,15 @@ function toggleWD(dow){
 }
 function setTSZ(n){
   const j=jobById(state.activeJobId); if(j){j.teamSize=n; saveState(); renderJobConfig(); renderAllCalendars();}
+}
+function setNights(v){
+  const j=jobById(state.activeJobId); if(j){ j.nights=!!v; saveState(); renderJobConfig(); renderAllCalendars(); }
+}
+function setNightSize(v){
+  const j=jobById(state.activeJobId); if(!j) return;
+  const n=parseInt(String(v).trim(),10);
+  j.nightTeamSize = (isNaN(n)||n<1) ? null : n;
+  saveState(); renderAllCalendars();
 }
 function clearJobAssignments(){
   const j=jobById(state.activeJobId); if (!j) return;
@@ -1915,9 +1981,9 @@ function buildMonthBlock(y,m){
       const asgn=getA(y,m);
 
       if(jobsHere.length>0){
-        jobsHere.forEach(job=>{
+        jobsHere.filter(job=>jobRunsShift(job, shift)).forEach(job=>{
           const p=paletteFor(job.id);
-          const sz=job.teamSize;
+          const sz=shiftSize(job, shift);
           const assigned=state.employees.filter(e=>(asgn[`${e.id}_${day}_${shift}`]||0)===job.id);
           assigned.forEach(emp=>{
             const key=`${emp.id}_${day}_${shift}`;
@@ -1926,20 +1992,25 @@ function buildMonthBlock(y,m){
             s.style.background=p.bg; s.style.color=p.text; s.style.borderLeftColor=p.banner;
             s.dataset.job=job.id;
             const ns=document.createElement('span'); ns.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; ns.textContent=emp.name;
-            if (leadOnDay(y, m, job.id, day) === emp.id) { ns.style.fontWeight='700'; s.title='Job lead'; }
+            if (leadOnDay(y, m, job.id, day, shift) === emp.id) { ns.style.fontWeight='700'; s.title='Job lead'; }
             s.appendChild(ns);
-            const rm=document.createElement('span'); rm.className='slot-remove'; rm.textContent='Clear';
-            rm.addEventListener('click',ev=>{ ev.stopPropagation(); delete asgn[key]; saveState(); rerenderAt(y,m); updateStatus(); });
-            s.appendChild(rm); c.appendChild(s);
+            if (!isLocked(y,m,day)) {
+              const rm=document.createElement('span'); rm.className='slot-remove'; rm.textContent='Clear';
+              rm.addEventListener('click',ev=>{ ev.stopPropagation(); delete asgn[key]; saveState(); rerenderAt(y,m); updateStatus(); });
+              s.appendChild(rm);
+            }
+            c.appendChild(s);
           });
           for(let i=0;i<Math.max(0,sz-assigned.length);i++){
             const s=document.createElement('div'); s.className='slot empty-slot';
             s.style.borderLeft=`3px dashed ${p.banner}`;
-            s.textContent=`${job.clientName} · open`;
-            s.addEventListener('click',ev=>{
-              ev.stopPropagation();
-              openFillPopup(ev.clientX, ev.clientY, y, m, day, job.id, shift);
-            });
+            s.textContent=`${job.clientName} · open${shift==='night'?' (night)':''}`;
+            if (!isLocked(y,m,day)) {
+              s.addEventListener('click',ev=>{
+                ev.stopPropagation();
+                openFillPopup(ev.clientX, ev.clientY, y, m, day, job.id, shift);
+              });
+            }
             c.appendChild(s);
           }
         });
@@ -1964,6 +2035,13 @@ function buildMonthBlock(y,m){
     }
 
     body.appendChild(buildSlots('day'));
+    if (jobsHere.some(j=>j.nights)) {
+      const nlab=document.createElement('div');
+      nlab.className='night-label';
+      nlab.textContent='Nights';
+      body.appendChild(nlab);
+      body.appendChild(buildSlots('night'));
+    }
     cell.appendChild(body);
 
     // Who is still free this day: submitted available, not excluded for the
@@ -1990,7 +2068,13 @@ function buildMonthBlock(y,m){
       cell.appendChild(foot);
     })();
 
-    cell.addEventListener('click',()=>openDayModal(y,m,day));
+    if (isLocked(y,m,day)) {
+      cell.classList.add('locked-day');
+      const lk=document.createElement('div'); lk.className='lock-tag'; lk.textContent='locked';
+      cell.appendChild(lk);
+    } else {
+      cell.addEventListener('click',()=>openDayModal(y,m,day));
+    }
     grid.appendChild(cell);
   }
 
@@ -2254,8 +2338,9 @@ function getLeads(y, m) {
   if (!state.leadOf[k]) state.leadOf[k] = {};
   return state.leadOf[k];
 }
-function leadOnDay(y, m, jobId, day) { return getLeads(y, m)[`${jobId}_${day}`]; }
-function setLeadOnDay(y, m, jobId, day, empId) { getLeads(y, m)[`${jobId}_${day}`] = empId; }
+function leadKey(jobId, day, shift) { return shift === 'night' ? `${jobId}_${day}_night` : `${jobId}_${day}`; }
+function leadOnDay(y, m, jobId, day, shift) { return getLeads(y, m)[leadKey(jobId, day, shift)]; }
+function setLeadOnDay(y, m, jobId, day, empId, shift) { getLeads(y, m)[leadKey(jobId, day, shift)] = empId; }
 
 // Assignments made by hand are pinned — a re-run fills around them.
 function getPins(y, m) {
@@ -2465,15 +2550,19 @@ function runAutoAssign() {
   // Leads go on every ticked job first, then crew, so lead cover is settled
   // before crew start using people up.
   const passes = role === 'both' ? ['lead', 'crew'] : [role];
+  snapshotSchedule(`Auto-Assign — ${ids.length} job${ids.length!==1?'s':''}, ${role === 'both' ? 'leads and crew' : (role === 'lead' ? 'job leads' : 'crew')}`);
+
   const lines = [];
   passes.forEach(pass => {
     ids.forEach(id => {
       const job = jobById(id);
       if (!job || !job.startDate || !job.endDate) return;
-      const r = fillOneJob(job, pass, ids, reserved ? reserved[id] : null);
-      lines.push(`${job.clientName} — ${pass === 'lead' ? 'job leads' : 'crew'}: ${r.placed} placed.`);
-      r.notes.slice(0, 6).forEach(n => lines.push('    ' + n));
-      if (r.notes.length > 6) lines.push(`    …and ${r.notes.length - 6} more.`);
+      (job.nights ? ['day', 'night'] : ['day']).forEach(sh => {
+        const r = fillOneJob(job, pass, ids, reserved ? reserved[id] : null, sh);
+        lines.push(`${job.clientName} — ${pass === 'lead' ? 'job leads' : 'crew'}${sh === 'night' ? ', nights' : ''}: ${r.placed} placed.`);
+        r.notes.slice(0, 6).forEach(n => lines.push('    ' + n));
+        if (r.notes.length > 6) lines.push(`    …and ${r.notes.length - 6} more.`);
+      });
     });
   });
   saveState();
@@ -2481,8 +2570,9 @@ function runAutoAssign() {
   alert(lines.join('\n'));
 }
 
-function fillOneJob(job, role, scopeJobIds, reservedIds) {
+function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {
   const scope = new Set(scopeJobIds || [job.id]);
+  shift = shift || 'day';
 
   // ---- dates the job actually works
   const start = new Date(job.startDate + 'T00:00:00');
@@ -2493,7 +2583,9 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
   while (cur <= end) {
     const yc = cur.getFullYear(), mc = cur.getMonth(), dc = cur.getDate();
     monthsTouched.add(`${yc}_${mc}`);
-    if (job.workDays.includes(cur.getDay())) activeDates.push({ y: yc, m: mc, d: dc, t: new Date(yc, mc, dc).getTime() });
+    if (job.workDays.includes(cur.getDay()) && !isLocked(yc, mc, dc)) {
+      activeDates.push({ y: yc, m: mc, d: dc, t: new Date(yc, mc, dc).getTime() });
+    }
     cur.setDate(cur.getDate() + 1);
   }
   if (activeDates.length === 0) {
@@ -2511,7 +2603,17 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
   const DAY = 86400000;
 
   function asgn(dt) { return getA(dt.y, dt.m); }
-  function assignedOn(empId, dt) { return asgn(dt)[`${empId}_${dt.d}_day`]; }
+  // Which job he is on for THIS shift.
+  function assignedOn(empId, dt) { return asgn(dt)[`${empId}_${dt.d}_${shift}`]; }
+  // Working anything at all that day — days or nights. Nobody does both.
+  function workingThatDay(empId, dt) {
+    const a = asgn(dt);
+    for (const k of Object.keys(a)) {
+      const [eid, dd] = k.split('_');
+      if (+eid === empId && +dd === dt.d) return true;
+    }
+    return false;
+  }
   function available(empId, dt) { return getAvDays(dt.y, dt.m, empId).includes(dt.d); }
 
   // Every date this person is working, across the window (or everything).
@@ -2522,8 +2624,8 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
       const [yp, mp] = mkk.split('_').map(Number);
       const a = getA(yp, mp);
       for (const k of Object.keys(a)) {
-        const [eid, dd, sh] = k.split('_');
-        if (+eid === empId && sh === 'day') out.push(new Date(yp, mp, +dd).getTime());
+        const [eid, dd] = k.split('_');
+        if (+eid === empId) out.push(new Date(yp, mp, +dd).getTime());
       }
     }
     return out.sort((x, y) => x - y);
@@ -2596,7 +2698,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
   // A handover day sits before the outgoing lead's days off begin, so the
   // rest rule must not block it.
   function canHandOver(emp, dt) {
-    if (assignedOn(emp.id, dt) !== undefined) return false;
+    if (workingThatDay(emp.id, dt)) return false;
     return available(emp.id, dt);
   }
 
@@ -2618,7 +2720,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
   }
 
   function eligible(emp, dt) {
-    if (assignedOn(emp.id, dt) !== undefined) return false;  // already working that day
+    if (workingThatDay(emp.id, dt)) return false;            // already working that day
     if (!available(emp.id, dt)) return false;                 // never guess at availability
     if (resting(emp, dt)) return false;
     if (atMaxRun(emp, dt)) return false;
@@ -2630,14 +2732,14 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
     let n = 0;
     for (const k of Object.keys(a)) {
       const [eid, dd, sh] = k.split('_');
-      if (+dd === dt.d && sh === 'day' && a[k] === jobId) n++;
+      if (+dd === dt.d && sh === shift && a[k] === jobId) n++;
     }
     return n;
   }
 
   function place(emp, dt, asLead) {
-    asgn(dt)[`${emp.id}_${dt.d}_day`] = job.id;
-    if (asLead) setLeadOnDay(dt.y, dt.m, job.id, dt.d, emp.id);
+    asgn(dt)[`${emp.id}_${dt.d}_${shift}`] = job.id;
+    if (asLead) setLeadOnDay(dt.y, dt.m, job.id, dt.d, emp.id, shift);
   }
 
   // Score a candidate: lower is better.
@@ -2666,15 +2768,15 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
     })[0];
   }
 
-  const teamSize = Math.max(1, job.teamSize || 1);
+  const teamSize = shiftSize(job, shift);
   const notes = [];
   let placed = 0;
 
   for (let i = 0; i < activeDates.length; i++) {
     const dt = activeDates[i];
     const prev = i > 0 ? activeDates[i - 1] : null;
-    const prevLeadId = prev ? leadOnDay(prev.y, prev.m, job.id, prev.d) : undefined;
-    let existingLeadId = leadOnDay(dt.y, dt.m, job.id, dt.d);
+    const prevLeadId = prev ? leadOnDay(prev.y, prev.m, job.id, prev.d, shift) : undefined;
+    let existingLeadId = leadOnDay(dt.y, dt.m, job.id, dt.d, shift);
 
     // ---- lead slot
     if (role !== 'crew') {
@@ -2689,7 +2791,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
         if (!chosen && ruleOn('fillAnyway')) {
           const anyone = pool.filter(e => eligible(e, dt));
           chosen = best(anyone, dt, prev, prevLeadId, 'lead');
-          if (chosen) notes.push(`${dt.m + 1}/${dt.d}: no lead free — filled with ${chosen.name}.`);
+          if (chosen) notes.push(`${dt.m + 1}/${dt.d}${shift === 'night' ? ' (night)' : ''}: no lead free — filled with ${chosen.name}.`);
         }
 
         if (chosen && slotsUsed(job.id, dt) < teamSize) {
@@ -2709,7 +2811,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
             }
           }
         } else if (!chosen) {
-          notes.push(`${dt.m + 1}/${dt.d}: nobody available for the lead slot.`);
+          notes.push(`${dt.m + 1}/${dt.d}${shift === 'night' ? ' (night)' : ''}: nobody available for the lead slot.`);
         }
       }
     }
@@ -2717,11 +2819,11 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
     // ---- crew slots
     if (role !== 'lead') {
       if (ruleOn('leadCarryover') && slotsUsed(job.id, dt) < teamSize) {
-        const todayLead = leadOnDay(dt.y, dt.m, job.id, dt.d);
+        const todayLead = leadOnDay(dt.y, dt.m, job.id, dt.d, shift);
         const next = activeDates[i + 1];
-        const nextLead = next ? leadOnDay(next.y, next.m, job.id, next.d) : undefined;
+        const nextLead = next ? leadOnDay(next.y, next.m, job.id, next.d, shift) : undefined;
         if (todayLead !== undefined && nextLead !== undefined && nextLead !== todayLead
-            && assignedOn(nextLead, dt) === undefined) {
+            && !workingThatDay(nextLead, dt)) {
           const u = pool.find(e => e.id === nextLead && eligible(e, dt));
           if (u) { place(u, dt, false); placed++; }
         }
@@ -2742,7 +2844,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
           chosen = incumbent;
         }
         if (!chosen) {
-          notes.push(`${dt.m + 1}/${dt.d}: ${teamSize - slotsUsed(job.id, dt)} slot(s) left open — nobody available.`);
+          notes.push(`${dt.m + 1}/${dt.d}${shift === 'night' ? ' (night)' : ''}: ${teamSize - slotsUsed(job.id, dt)} slot(s) left open — nobody available.`);
           break;
         }
         place(chosen, dt, false);
@@ -2752,6 +2854,91 @@ function fillOneJob(job, role, scopeJobIds, reservedIds) {
   }
 
   return { placed, notes };
+}
+
+// ================================================================
+// LOCKED DATES — freeze everything up to a date
+// ================================================================
+function lockedThrough() { return state.lockedThrough || null; }
+function isLocked(y, m, day) {
+  const L = lockedThrough();
+  if (!L) return false;
+  const [ly, lm, ld] = L.split('-').map(Number);
+  return new Date(y, m, day).getTime() <= new Date(ly, lm - 1, ld).getTime();
+}
+function usDate(d) { if (!d) return ''; const [y,m,dd] = String(d).split('-'); return `${+m}/${+dd}/${y}`; }
+
+function openLockModal() {
+  document.getElementById('lockDateInput').value = lockedThrough() || '';
+  document.getElementById('lockState').textContent = lockedThrough()
+    ? `Currently locked through ${usDate(lockedThrough())}.`
+    : 'Nothing is locked.';
+  document.getElementById('lockModal').classList.add('open');
+}
+function closeLockModal(e){ if(e.target===document.getElementById('lockModal')) closeLockModalDirect(); }
+function closeLockModalDirect(){ document.getElementById('lockModal').classList.remove('open'); }
+function applyLock() {
+  const v = document.getElementById('lockDateInput').value;
+  if (!v) { alert('Pick a date first.'); return; }
+  state.lockedThrough = v;
+  saveState(); closeLockModalDirect(); renderAll();
+}
+function clearLock() {
+  state.lockedThrough = null;
+  saveState(); closeLockModalDirect(); renderAll();
+}
+
+// ================================================================
+// HISTORY — a copy before anything that changes a lot at once
+// ================================================================
+const HISTORY_KEEP = 20;
+function snapshotSchedule(label) {
+  if (!state.history) state.history = [];
+  state.history.push({
+    at: new Date().toISOString(),
+    label: label,
+    assignments: JSON.parse(JSON.stringify(state.assignments || {})),
+    leadOf: JSON.parse(JSON.stringify(state.leadOf || {})),
+    pinned: JSON.parse(JSON.stringify(state.pinned || {})),
+  });
+  while (state.history.length > HISTORY_KEEP) state.history.shift();
+}
+
+function openHistory() {
+  const body = document.getElementById('histBody');
+  const h = (state.history || []).slice().reverse();
+  if (h.length === 0) {
+    body.innerHTML = '<div class="empty-msg" style="padding:16px;">Nothing saved yet. A copy is kept before each Auto-Assign and each Clear All.</div>';
+  } else {
+    body.innerHTML = h.map((e, i) => {
+      const idx = state.history.length - 1 - i;
+      let n = 0;
+      for (const mk of Object.keys(e.assignments)) n += Object.keys(e.assignments[mk]).length;
+      const when = new Date(e.at).toLocaleString('default',
+        { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' });
+      return `<div style="display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--border);font-size:12px;">
+        <div style="flex:1;"><strong>${escapeHtml(e.label)}</strong><br>
+          <span style="color:var(--muted);">${when} · ${n} assignment${n!==1?'s':''}</span></div>
+        <button onclick="restoreHistory(${idx})" style="font-size:11px;padding:4px 10px;border:1px solid var(--border);background:transparent;border-radius:4px;cursor:pointer;">Restore</button>
+      </div>`;
+    }).join('');
+  }
+  document.getElementById('histModal').classList.add('open');
+}
+function closeHistModal(e){ if(e.target===document.getElementById('histModal')) closeHistModalDirect(); }
+function closeHistModalDirect(){ document.getElementById('histModal').classList.remove('open'); }
+
+function restoreHistory(idx) {
+  const e = (state.history || [])[idx];
+  if (!e) return;
+  const when = new Date(e.at).toLocaleString();
+  if (!confirm(`Put the schedule back to how it was before "${e.label}" (${when})?\n\nWhat is on the calendar now is saved first, so you can come back to it.`)) return;
+  snapshotSchedule('Before restore');
+  state.assignments = JSON.parse(JSON.stringify(e.assignments));
+  state.leadOf = JSON.parse(JSON.stringify(e.leadOf));
+  state.pinned = JSON.parse(JSON.stringify(e.pinned));
+  saveState(); closeHistModalDirect(); renderAll(); updateStatus();
+  alert('Restored.');
 }
 
 // ================================================================
@@ -2794,7 +2981,8 @@ function renderShiftTable() {
       const jid = a[k];
       if (!ids.includes(jid) || !per[+eid]) continue;
       per[+eid][jid] = (per[+eid][jid] || 0) + 1;
-      if (L[`${jid}_${dd}`] === +eid) leadDays[+eid]++;
+      const sh = k.split('_')[2] || 'day';
+      if (L[leadKey(jid, dd, sh)] === +eid) leadDays[+eid]++;
     }
   }
 
@@ -2832,11 +3020,17 @@ function clearAllForJob() {
 
   let n = 0;
   for (const mkk of Object.keys(state.assignments || {})) {
+    const [yq, mq] = mkk.split('_').map(Number);
     const a = state.assignments[mkk];
-    for (const k of Object.keys(a)) if (a[k] === job.id) n++;
+    for (const k of Object.keys(a)) {
+      if (a[k] !== job.id) continue;
+      if (isLocked(yq, mq, +k.split('_')[1])) continue;
+      n++;
+    }
   }
   if (n === 0) { alert(`No names on ${job.clientName}.`); return; }
-  if (!confirm(`Clear all ${n} name(s) off ${job.clientName}?\n\nThis cannot be undone.`)) return;
+  if (!confirm(`Clear all ${n} name(s) off ${job.clientName}?\n\nA copy is saved first — you can put it back from History.`)) return;
+  snapshotSchedule(`Clear All — ${job.clientName}`);
 
   for (const mkk of Object.keys(state.assignments || {})) {
     const [yp, mp] = mkk.split('_').map(Number);
@@ -2844,10 +3038,11 @@ function clearAllForJob() {
     for (const k of Object.keys(a)) {
       if (a[k] !== job.id) continue;
       const [eid, dd, sh] = k.split('_');
+      if (isLocked(yp, mp, +dd)) continue;
       delete a[k];
       unpinAssignment(yp, mp, +eid, +dd, sh);
       const leads = getLeads(yp, mp);
-      if (leads[`${job.id}_${dd}`] === +eid) delete leads[`${job.id}_${dd}`];
+      if (leads[leadKey(job.id, dd, sh)] === +eid) delete leads[leadKey(job.id, dd, sh)];
     }
   }
   saveState();
