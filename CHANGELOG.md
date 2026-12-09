@@ -12,6 +12,37 @@ here describing what changed.
 
 ---
 
+## 1.23.0 — 2026-12-09
+
+- Every rule now carries a line underneath saying what happens when it is ticked.
+- "Days off after a lead comes off" renamed "Days off before a lead works again".
+- "On handover..." renamed "On a lead change the old lead works one more day as crew".
+
+## 1.22.0 — 2026-12-09
+
+- Rewrote the rule list in plain wording and gave every row the same layout, so
+  labels no longer run into the boxes beside them.
+- Lead and crew rules now both read Minimum days in a row / Maximum days in a
+  row. Leave a box blank and that limit does not apply — anyone available can
+  be used. A line under the list says so.
+- "Count only jobs running in the same window" now reads "Ignore days worked on
+  jobs that have already finished".
+- Removed the "Configuring month — across the full job range" line. It said
+  nothing and could not be changed.
+
+## 1.21.0 — 2026-12-09
+
+- Added "Crew work at most N days in a row", set to 3 and switched on, matching
+  the 3-day run asked for. Crew now work 3 days and rotate off instead of 3
+  being only a floor.
+- Added "Lead works at most N days in a row", blank and switched off. Lead
+  changeovers are driven by the swap-day rule.
+- Nothing previously capped a run. Rules only set a minimum, so once a pair
+  started on a job they stayed on it until their availability ran out and the
+  rest of the roster got no work. On High Angle Start that was two men working
+  every day from 3 to 26 February.
+- Tested with both caps at 7: the same job spread across 13 men.
+
 ## 1.20.0 — 2026-12-08
 
 Smoke tested against the real crew and the real BOP Spring Outage dates.

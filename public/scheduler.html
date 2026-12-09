@@ -357,16 +357,12 @@
     <div class="modal-title">Auto-Assign</div>
     <div class="modal-sub" id="autoSub">Pick which job/slot to fill.</div>
     <div class="modal-field">
-      <label>Configuring month</label>
-      <div style="padding:6px 10px;background:var(--surface2);border-radius:5px;font-size:13px;" id="autoActiveMonth"></div>
-    </div>
-    <div class="modal-field">
       <label>Job — Slot</label>
       <select id="autoSlotSelect"></select>
     </div>
     <div class="modal-field">
       <label>Rules to apply</label>
-      <div id="autoRulesBox" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:260px;overflow-y:auto;background:var(--surface2);"></div>
+      <div id="autoRulesBox" style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:360px;overflow-y:auto;background:var(--surface2);"></div>
     </div>
     <div class="modal-field" id="autoRestrictField">
       <label>Crew pool</label>
@@ -2165,6 +2161,8 @@ const AUTO_RULE_DEFAULTS = {
   fillAnyway:     true,   // if no lead is free, fill the slot with whoever is
   leadCarryover:  true,   // outgoing lead rides along one day on handover
   leadSwapDay:    null,   // lead changeovers only on this weekday (0=Sun)
+  leadMaxRun:     null,   // most days in a row a lead can work
+  crewMaxRun:     3,      // most days in a row a crew member can work
   leadMinStint:   null,   // lead holds the lead spot at least this many days in a row
   crewMinStint:   3,      // crew work at least this many days in a row
   leadDaysOff:    1,      // days off after a lead finishes
@@ -2177,6 +2175,7 @@ function autoRules() {
   if (!state.autoRules) {
     state.autoRules = Object.assign({}, AUTO_RULE_DEFAULTS);
     state.autoRules.leadMinStint_on = false;
+    state.autoRules.leadMaxRun_on = false;
     state.autoRules.leadSwapDay_on = false;
   }
   for (const k of Object.keys(AUTO_RULE_DEFAULTS)) {
@@ -2248,8 +2247,6 @@ function autoAssignPrompt() {
 
   renderAutoRules();
 
-  const ctxEl = document.getElementById('autoActiveMonth');
-  if (ctxEl) ctxEl.textContent = 'across the full job range';
   const restrictMsg = document.getElementById('autoRestrictMsg');
   if (restrictMsg) {
     if (selectedEmpIds.size > 0) {
@@ -2265,57 +2262,67 @@ function closeAutoModalDirect() { document.getElementById('autoModal').classList
 
 const AUTO_RULE_UI = [
   { head:'Leads' },
-  { key:'leadEachDay',     label:'At least one lead on site each day' },
-  { key:'fillAnyway',      label:'If no lead is free, fill the slot with whoever is' },
-  { key:'leadMinStint',    label:'Lead works at least', unit:'days in a row', num:true },
-  { key:'leadDaysOff',     label:'Days off after a lead finishes', unit:'days', num:true, min:0 },
-  { key:'leadCarryover',   label:'Outgoing lead works one more day as crew on handover' },
-  { key:'leadsMoreShifts', label:'Leads work more shifts than crew' },
-  { key:'leadSwapDay',     label:'Only swap leads on', day:true },
+  { key:'leadEachDay',     label:'One lead on site every day',
+    hint:'Fills the lead spot first, before any crew go on.' },
+  { key:'fillAnyway',      label:'If no lead is free, use whoever is available',
+    hint:'Stops a day being left empty. Unticked, the day stays open and is listed when the run finishes.' },
+  { key:'leadMinStint',    label:'Minimum days in a row', unit:'days', num:true,
+    hint:'A lead keeps the lead spot this many days before anyone takes over.' },
+  { key:'leadMaxRun',      label:'Maximum days in a row', unit:'days', num:true,
+    hint:'A lead comes off after this many days, even if he is still available.' },
+  { key:'leadDaysOff',     label:'Days off before a lead works again', unit:'days', num:true, min:0,
+    hint:'Once a lead comes off, he is not used again until this many days have passed.' },
+  { key:'leadCarryover',   label:'On a lead change the old lead works one more day as crew',
+    hint:'The outgoing lead works the changeover day beside the new one, so the job is not handed over cold.' },
+  { key:'leadsMoreShifts', label:'Leads get more days than crew',
+    hint:'When two men fit equally well, the lead is picked.' },
+  { key:'leadSwapDay',     label:'Change leads only on', day:true,
+    hint:'Lead changes can only land on this day. Every other day the same lead stays on.' },
   { head:'Crew' },
-  { key:'crewMinStint',    label:'Crew work at least', unit:'days in a row', num:true },
-  { key:'evenShifts',      label:'Even out day counts across crew (low priority)' },
+  { key:'crewMinStint',    label:'Minimum days in a row', unit:'days', num:true,
+    hint:'A crew member stays on this many days before he is swapped out.' },
+  { key:'crewMaxRun',      label:'Maximum days in a row', unit:'days', num:true,
+    hint:'A crew member comes off after this many days, even if he is still available.' },
+  { key:'evenShifts',      label:'Spread days evenly across the crew',
+    hint:'Men with the fewest days so far get picked first.' },
   { head:'Both' },
-  { key:'concurrentOnly',  label:'Count only jobs running in the same window' },
+  { key:'concurrentOnly',  label:'Ignore days worked on jobs that have already finished',
+    hint:'Only days on jobs still running count towards a man\'s total.' },
 ];
 
 function renderAutoRules() {
   const box = document.getElementById('autoRulesBox');
   if (!box) return;
   const r = autoRules();
+  const ROW = 'display:grid;grid-template-columns:18px 1fr 56px 42px;gap:8px;align-items:center;padding:5px 0;font-size:12px;cursor:pointer;';
   let html = '';
   AUTO_RULE_UI.forEach(item => {
     if (item.head) {
-      html += `<div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:10px 0 2px;">${item.head}</div>`;
+      html += `<div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:12px 0 2px;">${item.head}</div>`;
       return;
     }
     const on = r[item.key + '_on'] !== false;
+    const cb = `<input type="checkbox" data-rule-on="${item.key}" ${on ? 'checked' : ''} style="cursor:pointer;">`;
     if (item.day) {
-      const sel = DAY_NAMES.map((d,i)=>`<option value="${i}" ${String(r[item.key])===String(i)?'selected':''}>${d}</option>`).join('');
-      html += `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
-        <input type="checkbox" data-rule-on="${item.key}" ${on ? 'checked' : ''}>
-        <span style="flex:1;">${item.label}</span>
-        <select data-rule-day="${item.key}" style="padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
-          <option value="">—</option>${sel}
-        </select>
-      </label>`;
-      return;
-    }
-    if (item.num) {
-      html += `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
-        <input type="checkbox" data-rule-on="${item.key}" ${on ? 'checked' : ''}>
-        <span style="flex:1;">${item.label}</span>
-        <input type="number" min="${item.min !== undefined ? item.min : 1}" max="31" data-rule-num="${item.key}" value="${r[item.key] === null || r[item.key] === undefined ? '' : r[item.key]}"
-          style="width:52px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
-        <span style="color:var(--muted);">${item.unit || ''}</span>
-      </label>`;
+      const days = DAY_NAMES.map((d,i)=>`<option value="${i}" ${String(r[item.key])===String(i)?'selected':''}>${d}</option>`).join('');
+      html += `<label style="${ROW}">${cb}<span>${item.label}</span>
+        <select data-rule-day="${item.key}" style="grid-column:3 / span 2;padding:3px 4px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;">
+          <option value="">—</option>${days}
+        </select></label>`;
+    } else if (item.num) {
+      const v = (r[item.key] === null || r[item.key] === undefined) ? '' : r[item.key];
+      html += `<label style="${ROW}">${cb}<span>${item.label}</span>
+        <input type="number" min="${item.min !== undefined ? item.min : 1}" max="31" data-rule-num="${item.key}" value="${v}" placeholder="—"
+          style="width:100%;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-family:inherit;font-size:12px;text-align:center;">
+        <span style="color:var(--muted);">${item.unit || ''}</span></label>`;
     } else {
-      html += `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;cursor:pointer;">
-        <input type="checkbox" data-rule-on="${item.key}" ${on ? 'checked' : ''}>
-        <span style="flex:1;">${item.label}</span>
-      </label>`;
+      html += `<label style="${ROW}">${cb}<span style="grid-column:2 / span 3;">${item.label}</span></label>`;
+    }
+    if (item.hint) {
+      html += `<div style="font-size:11px;color:var(--muted);line-height:1.45;margin:-3px 0 7px 26px;">${item.hint}</div>`;
     }
   });
+  html += `<div style="font-size:11px;color:var(--muted);padding:10px 0 2px;border-top:1px solid var(--border);margin-top:8px;">Leave a number blank and that limit does not apply &mdash; anyone available can be used.</div>`;
   box.innerHTML = html;
 
   box.querySelectorAll('input[data-rule-on]').forEach(cb => {
@@ -2326,14 +2333,15 @@ function renderAutoRules() {
   });
   box.querySelectorAll('select[data-rule-day]').forEach(sel2 => {
     sel2.addEventListener('change', () => {
-      const v = sel2.value === '' ? null : parseInt(sel2.value, 10);
-      autoRules()[sel2.dataset.ruleDay] = v;
+      autoRules()[sel2.dataset.ruleDay] = sel2.value === '' ? null : parseInt(sel2.value, 10);
       saveState();
     });
   });
   box.querySelectorAll('input[data-rule-num]').forEach(inp => {
     inp.addEventListener('change', () => {
-      const v = parseInt(inp.value, 10);
+      const raw = inp.value.trim();
+      if (raw === '') { autoRules()[inp.dataset.ruleNum] = null; saveState(); return; }
+      const v = parseInt(raw, 10);
       if (!isNaN(v) && v >= 0) { autoRules()[inp.dataset.ruleNum] = v; saveState(); }
     });
   });
@@ -2447,10 +2455,20 @@ function runAutoAssign() {
     return available(emp.id, dt);
   }
 
+  const maxRunFor = e => isLead(e) ? 'leadMaxRun' : 'crewMaxRun';
+
+  // Has he already worked as many days in a row as he is allowed?
+  function atMaxRun(emp, dt) {
+    const key = maxRunFor(emp);
+    if (!ruleOn(key)) return false;
+    return runEndingBefore(emp.id, dt) >= ruleVal(key);
+  }
+
   function eligible(emp, dt) {
     if (assignedOn(emp.id, dt) !== undefined) return false;  // already working that day
     if (!available(emp.id, dt)) return false;                 // never guess at availability
     if (resting(emp, dt)) return false;
+    if (atMaxRun(emp, dt)) return false;
     return true;
   }
 
@@ -2509,7 +2527,7 @@ function runAutoAssign() {
       if (!leadStillOn && ruleOn('leadEachDay')) {
         const leads = pool.filter(e => isLead(e) && eligible(e, dt));
         const inc = prevLeadId ? leads.find(e => e.id === prevLeadId) : null;
-        const belowMin = !!(inc && ruleOn('leadMinStint')
+        const belowMin = !!(inc && ruleOn('leadMinStint') && !atMaxRun(inc, dt)
           && runEndingBefore(inc.id, dt) < ruleVal('leadMinStint'));
         let chosen;
         if (ruleOn('leadSwapDay')) {
@@ -2557,7 +2575,7 @@ function runAutoAssign() {
         const cands = pool.filter(e => e.id !== existingLeadId && eligible(e, dt));
         let chosen = best(cands, dt, prev, incumbent ? incumbent.id : null, 'crew');
         // hold a crew member in place until he has done his minimum run
-        if (ruleOn('crewMinStint') && incumbent
+        if (ruleOn('crewMinStint') && incumbent && !atMaxRun(incumbent, dt)
             && runEndingBefore(incumbent.id, dt) < ruleVal('crewMinStint')) {
           chosen = incumbent;
         }
