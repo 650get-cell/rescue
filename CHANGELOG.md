@@ -12,6 +12,14 @@ here describing what changed.
 
 ---
 
+## 1.39.0 — 2026-12-09
+
+- Print and Export > Excel now ask for a From and To date and include only the
+  days in that range. The dates start out covering the active jobs.
+- Print produces its own layout: one month per landscape page, each day listing
+  every job's names in the job's colour, leads in bold, nights marked.
+- The Excel file is named with the range.
+
 ## 1.38.0 — 2026-12-09
 
 - Lead balancing rebuilt so it holds every time Auto-Assign is run. Each lead is

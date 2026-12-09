@@ -168,6 +168,32 @@
   .calendar-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
   .day-header { text-align:center; font-family:'Syne',sans-serif; font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--muted); padding:0 0 5px; text-transform:uppercase; }
 
+  #printRange { display:none; }
+  @media print {
+    body.printing-range > *:not(#printRange) { display:none !important; }
+    body.printing-range #printRange { display:block !important; }
+    body.printing-range { background:#fff !important; }
+    html:has(body.printing-range), body.printing-range { height:auto !important; overflow:visible !important; }
+    @page { size: landscape; margin: 0.35in; }
+  }
+  #printRange { font-family:'Inter',Arial,sans-serif; color:#111; }
+  #printRange .pr-month { page-break-after:always; break-after:page; }
+  #printRange .pr-month:last-child { page-break-after:auto; break-after:auto; }
+  #printRange .pr-head { display:flex; align-items:baseline; justify-content:space-between; margin:0 0 6px; }
+  #printRange .pr-title { font-size:18px; font-weight:800; }
+  #printRange .pr-sub { font-size:10px; color:#555; }
+  #printRange .pr-legend { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 6px; }
+  #printRange .pr-chip { font-size:9px; font-weight:600; padding:2px 7px; border-radius:3px;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #printRange table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  #printRange th { font-size:9px; letter-spacing:.08em; text-transform:uppercase; padding:3px; border:1px solid #999; background:#eee;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #printRange td { border:1px solid #999; vertical-align:top; padding:3px; height:92px; }
+  #printRange td.pr-out { background:#f3f3f3; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #printRange .pr-num { font-size:11px; font-weight:800; margin-bottom:2px; }
+  #printRange .pr-job { font-size:10px; line-height:1.3; padding:1px 3px; margin-bottom:2px; border-left:3px solid #666;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  #printRange .pr-job b { font-weight:800; }
   .locked-day { opacity:.72; }
   .locked-day .empty-slot { cursor:default; }
   .lock-tag { position:absolute; top:3px; right:5px; font-size:8px; font-weight:700; letter-spacing:.08em;
@@ -324,11 +350,11 @@
       </div>
     </div>
     <button class="btn btn-accent" onclick="publishSchedule()">Publish</button>
-    <button class="btn btn-ghost" onclick="injectPrintStyles();window.print()">Print</button>
+    <button class="btn btn-ghost" onclick="openRangeModal()">Print</button>
     <div class="menu-wrap">
       <button class="btn btn-ghost" onclick="toggleMenu(event,'menuExport')">Export &#9662;</button>
       <div class="menu-pop" id="menuExport">
-        <button onclick="closeMenus();exportXlsx()">Excel</button>
+        <button onclick="closeMenus();openRangeModal()">Excel</button>
         <button onclick="closeMenus();openAdminSubscribeModal()">Calendar subscription</button>
       </div>
     </div>
@@ -430,6 +456,24 @@
     </div>
   </div>
 </div>
+
+<!-- Print / export a date range -->
+<div class="modal-overlay" id="rangeModal" onclick="closeRangeModal(event)">
+  <div class="modal" style="width:440px;">
+    <div class="modal-title">Print or Export</div>
+    <div class="modal-sub">Only the days from the first date to the last date are included.</div>
+    <div class="modal-field" style="display:flex;gap:12px;">
+      <div style="flex:1;"><label>From</label><input type="date" id="rangeFrom" class="range-input" style="width:100%;"></div>
+      <div style="flex:1;"><label>To</label><input type="date" id="rangeTo" class="range-input" style="width:100%;"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="closeRangeModalDirect()">Cancel</button>
+      <button class="btn" style="background:var(--surface2);color:var(--text);border-color:var(--border);" onclick="exportRange()">Export Excel</button>
+      <button class="btn btn-accent" onclick="printRange()">Print</button>
+    </div>
+  </div>
+</div>
+<div id="printRange"></div>
 
 <!-- Lock modal -->
 <div class="modal-overlay" id="lockModal" onclick="closeLockModal(event)">
@@ -2970,6 +3014,99 @@ function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {  // reservedId
 }
 
 // ================================================================
+// PRINT / EXPORT A DATE RANGE
+// ================================================================
+function openRangeModal() {
+  const f = document.getElementById('rangeFrom'), t = document.getElementById('rangeTo');
+  if (!f.value || !t.value) {
+    // start from the dates the active jobs cover
+    const act = state.jobs.filter(j => j.active !== false && j.startDate && j.endDate);
+    if (act.length) {
+      f.value = act.map(j => j.startDate).sort()[0];
+      t.value = act.map(j => j.endDate).sort().slice(-1)[0];
+    }
+  }
+  document.getElementById('rangeModal').classList.add('open');
+}
+function closeRangeModal(e){ if(e.target===document.getElementById('rangeModal')) closeRangeModalDirect(); }
+function closeRangeModalDirect(){ document.getElementById('rangeModal').classList.remove('open'); }
+function readRange() {
+  const f = document.getElementById('rangeFrom').value, t = document.getElementById('rangeTo').value;
+  if (!f || !t) { alert('Pick both dates.'); return null; }
+  if (f > t) { alert('The From date is after the To date.'); return null; }
+  const [fy, fm, fd] = f.split('-').map(Number), [ty, tm, td] = t.split('-').map(Number);
+  return { f, t, from: new Date(fy, fm - 1, fd).getTime(), to: new Date(ty, tm - 1, td).getTime(),
+           fy, fm: fm - 1, ty, tm: tm - 1 };
+}
+
+function printRange() {
+  const r = readRange(); if (!r) return;
+  const box = document.getElementById('printRange');
+  const esc = escapeHtml;
+  let html = '';
+  let y = r.fy, m = r.fm;
+  while (y < r.ty || (y === r.ty && m <= r.tm)) {
+    const asgn = getA(y, m);
+    const dim = dimOf(y, m), first = new Date(y, m, 1).getDay();
+    const jobsThisMonth = state.jobs.filter(j => Object.values(asgn).includes(j.id));
+    html += `<div class="pr-month"><div class="pr-head"><div class="pr-title">${MONTH_NAMES[m]} ${y}</div>
+      <div class="pr-sub">MarTech Rescue &middot; ${usDate(r.f)} to ${usDate(r.t)} &middot; leads in bold</div></div>`;
+    html += `<div class="pr-legend">` + jobsThisMonth.map(j => { const p = paletteFor(j.id);
+      return `<span class="pr-chip" style="background:${p.bg};color:${p.text};">${esc(j.clientName)}</span>`; }).join('') + `</div>`;
+    html += `<table><tr>${DAY_NAMES.map(d => `<th>${d}</th>`).join('')}</tr><tr>`;
+    for (let i = 0; i < first; i++) html += `<td class="pr-out"></td>`;
+    for (let day = 1; day <= dim; day++) {
+      const t = new Date(y, m, day).getTime();
+      const inRange = t >= r.from && t <= r.to;
+      if ((first + day - 1) % 7 === 0 && day !== 1) html += `</tr><tr>`;
+      if (!inRange) { html += `<td class="pr-out"><div class="pr-num" style="color:#aaa;">${day}</div></td>`; continue; }
+      let cell = `<div class="pr-num">${day}</div>`;
+      state.jobs.forEach(j => {
+        ['day', 'night'].forEach(sh => {
+          const names = state.employees
+            .filter(e => asgn[`${e.id}_${day}_${sh}`] === j.id)
+            .map(e => ({ n: e.name, lead: leadOnDay(y, m, j.id, day, sh) === e.id }))
+            .sort((a, b) => (b.lead - a.lead) || a.n.localeCompare(b.n));
+          if (!names.length) return;
+          const p = paletteFor(j.id);
+          cell += `<div class="pr-job" style="background:${p.bg};color:${p.text};border-left-color:${p.banner};">`
+            + (sh === 'night' ? '<i>Night:</i> ' : '')
+            + names.map(x => x.lead ? `<b>${esc(x.n)}</b>` : esc(x.n)).join(', ') + `</div>`;
+        });
+      });
+      html += `<td>${cell}</td>`;
+    }
+    const used = first + dim; for (let i = used; i % 7 !== 0; i++) html += `<td class="pr-out"></td>`;
+    html += `</tr></table></div>`;
+    m++; if (m > 11) { m = 0; y++; }
+  }
+  box.innerHTML = html;
+  closeRangeModalDirect();
+  document.body.classList.add('printing-range');
+  const done = () => { document.body.classList.remove('printing-range'); box.innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+}
+
+async function exportRange() {
+  const r = readRange(); if (!r) return;
+  // a copy of the schedule holding only the days inside the range
+  const cut = { employees: state.employees, jobs: state.jobs, assignments: {} };
+  for (const mkk of Object.keys(state.assignments || {})) {
+    const [yy, mm] = mkk.split('_').map(Number);
+    const keep = {};
+    for (const k of Object.keys(state.assignments[mkk])) {
+      const t = new Date(yy, mm, +k.split('_')[1]).getTime();
+      if (t >= r.from && t <= r.to) keep[k] = state.assignments[mkk][k];
+    }
+    if (Object.keys(keep).length) cut.assignments[mkk] = keep;
+  }
+  if (!Object.keys(cut.assignments).length) { alert('Nobody is scheduled between those dates.'); return; }
+  closeRangeModalDirect();
+  await exportXlsx(cut, `martech-schedule-${r.f}-to-${r.t}.xlsx`);
+}
+
+// ================================================================
 // LOCKED DATES — freeze everything up to a date
 // ================================================================
 function lockedThrough() { return state.lockedThrough || null; }
@@ -3323,16 +3460,17 @@ function __buildScheduleWorkbook(state, paletteFor, jobById){
     }
     return wb;
 }
-async function exportXlsx(){
+async function exportXlsx(src, fileName){
+    src = src || state;
     try{
       if(typeof ExcelJS==='undefined'){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=res;s.onerror=()=>rej(new Error('Could not load the Excel library'));document.head.appendChild(s);});}
-      const keys=Object.keys(state.assignments||{}).filter(k=>Object.keys(state.assignments[k]||{}).length>0);
+      const keys=Object.keys(src.assignments||{}).filter(k=>Object.keys(src.assignments[k]||{}).length>0);
       if(!keys.length){alert('No assignments to export yet. Assign crew to jobs first.');return;}
-      const wb=__buildScheduleWorkbook(state,paletteFor,jobById);
+      const wb=__buildScheduleWorkbook(src,paletteFor,jobById);
       const buf=await wb.xlsx.writeBuffer();
       const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
       const url=URL.createObjectURL(blob),a=document.createElement('a');
-      a.href=url;a.download='martech-schedule-'+new Date().toISOString().slice(0,10)+'.xlsx';
+      a.href=url;a.download=fileName||('martech-schedule-'+new Date().toISOString().slice(0,10)+'.xlsx');
       document.body.appendChild(a);a.click();
       setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},100);
     }catch(e){alert('Export failed: '+e.message);}
