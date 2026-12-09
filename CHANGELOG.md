@@ -12,6 +12,30 @@ here describing what changed.
 
 ---
 
+## 1.35.1 — 2026-12-09
+
+- Assign menu reordered: Clear All moved to the bottom on its own, in red,
+  below Lock Dates and History.
+
+## 1.35.0 — 2026-12-09
+
+- Top bar regrouped into one row: Assign (Auto-Assign, Consolidate, Clear All,
+  Lock Dates, History), Jobs (Inactive Jobs), Crew (Manage Crew, Availability
+  view, Shift Counts), Publish, Print, Export (Excel, Calendar subscription).
+- New Print button.
+
+## 1.34.0 — 2026-12-09
+
+- New rule "Keep a lead on one job", on by default. A lead stays on the job he
+  has been leading rather than moving between locations. Crew are not affected.
+
+## 1.33.0 — 2026-12-09
+
+- Removed "Keep a man on one job". It split the men between jobs before filling
+  started, so what a man got depended entirely on which job he landed on — one
+  crew member had 15 days and another 6. Men move between jobs again and the
+  days level out.
+
 ## 1.32.0 — 2026-12-09
 
 - Lock Dates. Pick a date and everything on or before it is frozen — Auto-Assign

@@ -34,6 +34,17 @@
   .logo .tech   { color:#ffffff; }
   .logo .rescue { color:#aaaaaa; font-weight:700; }
   .header-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .menu-wrap { position:relative; }
+  .menu-pop { display:none; position:absolute; top:calc(100% + 6px); right:0; min-width:200px; background:#fff;
+    border:1px solid #d0d0d0; border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,0.25); padding:5px; z-index:300; }
+  .menu-pop.open { display:block; }
+  .menu-pop button, .menu-pop a { display:block; width:100%; text-align:left; background:transparent; border:0;
+    padding:8px 12px; font-family:'Inter',sans-serif; font-size:13px; font-weight:500; color:#1a1a1a;
+    border-radius:5px; cursor:pointer; text-decoration:none; box-sizing:border-box; white-space:nowrap; }
+  .menu-pop button:hover, .menu-pop a:hover { background:#f0f0f0; }
+  .menu-sep { height:1px; background:#e4e4e4; margin:4px 6px; }
+  .menu-pop button.menu-danger { color:#c01010; }
+  .menu-pop button.menu-danger:hover { background:#fdeaea; }
   .btn { font-family:'Inter',sans-serif; font-size:13px; font-weight:500; padding:7px 14px; border-radius:6px; cursor:pointer; border:1px solid rgba(255,255,255,0.2); transition:all .15s; white-space:nowrap; }
   .btn-ghost { background:#555; color:#fff; border-color:#555; }
   .btn-ghost:hover { background:#666; border-color:#666; color:#fff; }
@@ -286,18 +297,41 @@
   </div>
 
   <div class="header-actions">
-    <button class="btn btn-accent" onclick="autoAssignPrompt()">Auto-Assign</button>
-    <button class="btn btn-ghost" onclick="consolidate()">Consolidate</button>
-    <button class="btn btn-ghost" onclick="openLockModal()" id="lockBtn">Lock Dates</button>
-    <button class="btn btn-ghost" onclick="openHistory()">History</button>
-    <button class="btn btn-ghost" onclick="openShiftCounts()">Shift Counts</button>
-    <button class="btn btn-ghost" onclick="clearAllForJob()">Clear All</button>
-    <button class="btn btn-ghost" onclick="openInactiveModal()" id="inactiveBtn">Inactive Jobs</button>
-    <button class="btn btn-ghost" onclick="openManageCrewModal()">Manage Crew</button>
-    <a class="btn btn-ghost" href="availability_view.html" target="_blank" rel="noopener">Availability view ↗</a>
+    <div class="menu-wrap">
+      <button class="btn btn-accent" onclick="toggleMenu(event,'menuAssign')">Assign &#9662;</button>
+      <div class="menu-pop" id="menuAssign">
+        <button onclick="closeMenus();autoAssignPrompt()">Auto-Assign</button>
+        <button onclick="closeMenus();consolidate()">Consolidate</button>
+        <div class="menu-sep"></div>
+        <button onclick="closeMenus();openLockModal()" id="lockBtn">Lock Dates</button>
+        <button onclick="closeMenus();openHistory()">History</button>
+        <div class="menu-sep"></div>
+        <button class="menu-danger" onclick="closeMenus();clearAllForJob()">Clear All</button>
+      </div>
+    </div>
+    <div class="menu-wrap">
+      <button class="btn btn-ghost" onclick="toggleMenu(event,'menuJobs')">Jobs &#9662;</button>
+      <div class="menu-pop" id="menuJobs">
+        <button onclick="closeMenus();openInactiveModal()" id="inactiveBtn">Inactive Jobs</button>
+      </div>
+    </div>
+    <div class="menu-wrap">
+      <button class="btn btn-ghost" onclick="toggleMenu(event,'menuCrew')">Crew &#9662;</button>
+      <div class="menu-pop" id="menuCrew">
+        <button onclick="closeMenus();openManageCrewModal()">Manage Crew</button>
+        <a href="availability_view.html" target="_blank" rel="noopener" onclick="closeMenus()">Availability view &#8599;</a>
+        <button onclick="closeMenus();openShiftCounts()">Shift Counts</button>
+      </div>
+    </div>
     <button class="btn btn-accent" onclick="publishSchedule()">Publish</button>
-    <button class="btn btn-ghost" onclick="openAdminSubscribeModal()">Subscribe (calendar)</button>
-    <button class="btn btn-ghost" onclick="exportXlsx()">Export Excel</button>
+    <button class="btn btn-ghost" onclick="injectPrintStyles();window.print()">Print</button>
+    <div class="menu-wrap">
+      <button class="btn btn-ghost" onclick="toggleMenu(event,'menuExport')">Export &#9662;</button>
+      <div class="menu-pop" id="menuExport">
+        <button onclick="closeMenus();exportXlsx()">Excel</button>
+        <button onclick="closeMenus();openAdminSubscribeModal()">Calendar subscription</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2313,7 +2347,7 @@ const AUTO_RULE_DEFAULTS = {
   leadDaysOff:    1,      // days off after a lead finishes
   leadsMoreShifts:true,   // leads accumulate more days than crew
   evenShifts:     true,   // even out day counts across crew (low priority)
-  stayOnJob:      true,   // across the ticked jobs, keep a man on the one he starts on
+  leadsStayPut:   true,   // a lead sticks to one job; crew move freely
   concurrentOnly: true,   // only count jobs running in the same window
 };
 
@@ -2416,6 +2450,8 @@ const AUTO_RULE_UI = [
     hint:'When two men fit equally well, the lead is picked.' },
   { key:'leadSwapDay',     label:'Change leads only on', day:true,
     hint:'Lead changes can only land on this day. Every other day the same lead stays on.' },
+  { key:'leadsStayPut',    label:'Keep a lead on one job',
+    hint:'A lead stays on the job he has been leading instead of being moved between locations. Crew are not affected — they move wherever the days are needed.' },
   { head:'Crew' },
   { key:'crewMinStint',    label:'Minimum days in a row', unit:'days', num:true,
     hint:'A crew member stays on this many days before he is swapped out.' },
@@ -2424,8 +2460,6 @@ const AUTO_RULE_UI = [
   { key:'evenShifts',      label:'Spread days evenly across the crew',
     hint:'Crew with the fewest days so far get picked first, counting every job. Leads are evened out too, but only on the job being filled, so work elsewhere does not push a lead to the back of the queue here.' },
   { head:'Both' },
-  { key:'stayOnJob',       label:'Keep a man on one job',
-    hint:'Across the jobs ticked for this run, a man stays on whichever one he starts on instead of being moved between locations. Bends only when nobody else is available.' },
   { key:'concurrentOnly',  label:'Ignore days worked on jobs that have already finished',
     hint:'Only days on jobs still running count towards a man\'s total.' },
 ];
@@ -2509,56 +2543,13 @@ function runAutoAssign() {
   closeAutoModalDirect();
   if (ids.length === 0) { alert('No jobs ticked.'); return; }
 
-  // Keep a man on one job: split the men between the ticked jobs up front, so
-  // each job draws from its own set instead of all of them sharing one pool.
-  let reserved = null;
-  if (ruleOn('stayOnJob') && ids.length > 1) {
-    reserved = {};
-    ids.forEach(id => reserved[id] = new Set());
-
-    // Only jobs whose dates overlap compete for men. Jobs that never run at the
-    // same time can use the same people, so they are dealt separately.
-    const span = {};
-    ids.forEach(id => {
-      const j = jobById(id);
-      span[id] = [new Date(j.startDate + 'T00:00:00').getTime(),
-                  new Date(j.endDate + 'T00:00:00').getTime()];
-    });
-    const overlaps = (a, b) => span[a][0] <= span[b][1] && span[b][0] <= span[a][1];
-
-    const group = {}, groups = [];
-    ids.forEach(id => {
-      if (group[id] !== undefined) return;
-      const g = groups.length, queue = [id];
-      groups.push([]);
-      while (queue.length) {
-        const cur = queue.shift();
-        if (group[cur] !== undefined) continue;
-        group[cur] = g; groups[g].push(cur);
-        ids.forEach(o => { if (group[o] === undefined && overlaps(cur, o)) queue.push(o); });
-      }
-    });
-
-    const act = state.employees.filter(e => e.active !== false);
-    groups.forEach(members => {
-      const deal = list => list.forEach((e, i) => reserved[members[i % members.length]].add(e.id));
-      deal(act.filter(e => e.lead));
-      deal(act.filter(e => !e.lead));
-    });
-  }
-
-  // Leads go on every ticked job first, then crew, so lead cover is settled
-  // before crew start using people up.
-  const passes = role === 'both' ? ['lead', 'crew'] : [role];
-  snapshotSchedule(`Auto-Assign — ${ids.length} job${ids.length!==1?'s':''}, ${role === 'both' ? 'leads and crew' : (role === 'lead' ? 'job leads' : 'crew')}`);
-
   const lines = [];
   passes.forEach(pass => {
     ids.forEach(id => {
       const job = jobById(id);
       if (!job || !job.startDate || !job.endDate) return;
       (job.nights ? ['day', 'night'] : ['day']).forEach(sh => {
-        const r = fillOneJob(job, pass, ids, reserved ? reserved[id] : null, sh);
+        const r = fillOneJob(job, pass, ids, null, sh);
         lines.push(`${job.clientName} — ${pass === 'lead' ? 'job leads' : 'crew'}${sh === 'night' ? ', nights' : ''}: ${r.placed} placed.`);
         r.notes.slice(0, 6).forEach(n => lines.push('    ' + n));
         if (r.notes.length > 6) lines.push(`    …and ${r.notes.length - 6} more.`);
@@ -2570,7 +2561,7 @@ function runAutoAssign() {
   alert(lines.join('\n'));
 }
 
-function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {
+function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {  // reservedIds unused
   const scope = new Set(scopeJobIds || [job.id]);
   shift = shift || 'day';
 
@@ -2635,7 +2626,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {
 
   // A lead's turns are counted on THIS job only, so work he does elsewhere
   // does not push him to the back of the queue here.
-  // Days he already has on the OTHER jobs ticked for this run.
+  // Days he already has on the OTHER jobs in this run.
   function daysOnOtherTickedJobs(empId) {
     let n = 0;
     for (const mkk of monthsTouched) {
@@ -2753,7 +2744,7 @@ function fillOneJob(job, role, scopeJobIds, reservedIds, shift) {
     } else if (isLead(emp)) {
       s += 400;                        // crew seats go to crew unless nobody else is free
     }
-    if (ruleOn('stayOnJob') && daysOnThisJob(emp.id) === 0
+    if (ruleOn('leadsStayPut') && isLead(emp) && daysOnThisJob(emp.id) === 0
         && daysOnOtherTickedJobs(emp.id) > 0) s += 800;
     if (emp.dep) s += 5;
     return s;
@@ -3230,7 +3221,16 @@ function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;'
 // ================================================================
 // GLOBAL CLICK HANDLER
 // ================================================================
+function closeMenus(){ document.querySelectorAll('.menu-pop.open').forEach(m=>m.classList.remove('open')); }
+function toggleMenu(ev, id){
+  ev.stopPropagation();
+  const m=document.getElementById(id);
+  const wasOpen=m.classList.contains('open');
+  closeMenus();
+  if(!wasOpen) m.classList.add('open');
+}
 document.addEventListener('click',(e)=>{
+  if(!e.target.closest('.menu-wrap')) closeMenus();
   if(!e.target.closest('#empContextMenu')) closeContextMenu();
   if(!e.target.closest('#fillPopup') && !e.target.closest('.empty-slot')) closeFillPopup();
 });
