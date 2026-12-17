@@ -296,6 +296,15 @@ app.post('/api/admin/check', (req, res) => {
   }
 });
 
+// Active jobs for the Rescue Documents page. Client name, dates and times only.
+app.get('/api/jobs', wrap(async (req, res) => {
+  const state = await loadState();
+  const jobs = (state.jobs || [])
+    .filter(j => j.active !== false)
+    .map(j => ({ id: j.id, clientName: j.clientName, startDate: j.startDate, endDate: j.endDate, startTime: j.startTime, endTime: j.endTime }));
+  res.json({ jobs });
+}));
+
 // Roster of active employees (for the submission form dropdown)
 app.get('/api/roster', wrap(async (req, res) => {
   const state = await loadState();

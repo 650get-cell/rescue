@@ -132,6 +132,15 @@
   .generated-icon { width: 60px; height: 76px; background: var(--red); color: #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 14px; font-weight: 800; letter-spacing: 0.08em; margin: 8px auto 14px; }
 
 
+
+  .sig-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; display: flex; align-items: flex-end; justify-content: center; }
+  .sig-modal[hidden] { display: none !important; }
+  .sig-sheet { background: #fff; width: 100%; max-width: 520px; border-radius: 14px 14px 0 0; padding: 16px; max-height: 92vh; overflow: auto; }
+  .sig-canvas { width: 100%; height: 200px; border: 1.5px solid var(--border); border-radius: 8px; background: #fff; touch-action: none; display: block; }
+  .sig-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--border-soft); border-radius: 8px; padding: 10px 12px; background: #fff; font-size: 14px; }
+  .sig-row img { height: 34px; max-width: 120px; object-fit: contain; }
+  .sig-role { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
   /* ============ PRINT-ONLY PDF-REPLICA LAYOUTS ============ */
   .print-doc { display: none; }
 
@@ -149,7 +158,7 @@
     body.print-air    .print-doc.air,
     body.print-book   .print-doc.in-book { display: block; }
 
-    body.print-air, body.print-book { }
+    .print-doc.skip { display: none !important; }
 
     .print-doc + .print-doc { page-break-before: always; }
 
@@ -212,7 +221,7 @@
     <div class="logo"><span class="mar">Mar</span><span class="tech">Tech</span> <span class="res">Rescue</span></div>
     <div class="logo-sub" id="subLabel">Rescue Book</div>
   </div>
-  <button class="nav-btn hidden" id="actionBtn" aria-label="Action">+</button>
+  <a class="nav-btn" id="homeBtn" href="/" aria-label="Home" style="display:flex;align-items:center;justify-content:center;text-decoration:none;"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></svg></a>
 </div>
 
 <!-- ============ VIEW: DASHBOARD ============ -->
@@ -225,7 +234,7 @@
   </div>
   <input type="text" class="search" placeholder="Search customer or job #">
   <div id="jobList"></div>
-  <button class="new-job-btn" id="newJobBtn">+ New job</button>
+  <button class="new-job-btn" id="newJobBtn">Blank job</button>
 </main>
 
 <!-- ============ VIEW: JOB DETAIL ============ -->
@@ -236,15 +245,37 @@
         <div class="job-header-num" id="jobNum"></div>
         <span class="status-tag status-active" id="jobStatus">ACTIVE</span>
       </div>
-      <div class="job-cust" id="jobCust"></div>
       <div class="job-meta" id="jobMeta"></div>
     </div>
 
+    <h3 class="section-title" style="margin-top: 14px;">Job information</h3>
+    <label class="field-label">Customer / Facility</label>
+    <input type="text" class="text-input" data-jf="customer" style="margin-bottom: 10px;">
+    <div class="two-col" style="margin-bottom: 10px;">
+      <div><label class="field-label">Job #</label><input type="text" class="text-input" data-jf="num"></div>
+      <div><label class="field-label">Work order #</label><input type="text" class="text-input" data-jf="wo"></div>
+    </div>
+    <label class="field-label">Space description</label>
+    <input type="text" class="text-input" data-jf="space" style="margin-bottom: 10px;">
+    <label class="field-label">Customer representative</label>
+    <input type="text" class="text-input" data-jf="rep" style="margin-bottom: 10px;">
+    <label class="field-label">Date</label>
+    <input type="date" class="text-input" data-jf="date" style="margin-bottom: 10px;">
+    <label class="field-label">Lead / Supervisor</label>
+    <input type="text" class="text-input" data-jf="lead" style="margin-bottom: 10px;">
+    <label class="field-label">Attendant</label>
+    <input type="text" class="text-input" data-jf="attendant" style="margin-bottom: 10px;">
+    <label class="field-label">Emergency assembly location</label>
+    <input type="text" class="text-input" data-jf="assembly" style="margin-bottom: 10px;">
+    <label class="field-label">Atmospheric monitor</label>
+    <input type="text" class="text-input" data-jf="monitor" style="margin-bottom: 10px;">
+
+    <h3 class="section-title" style="margin-top: 14px;">Documents</h3>
     <div class="tile-grid" id="docTiles"></div>
 
     <div style="display: grid; gap: 8px;">
-      <button class="btn-outline">+ Add document</button>
-      <button class="btn-accent" id="goBookBtn">Build book PDF</button>
+      <button class="btn-accent" id="addDocBtn">Add document</button>
+      <button class="btn-outline" id="goBookBtn">Build book PDF</button>
       <button class="btn-dark" id="archiveBtn">Archive job</button>
     </div>
   </div>
@@ -254,27 +285,25 @@
 <main class="wrap" id="view-form" hidden>
   <div class="card">
     <div class="inherit-box">
-      <div class="inherit-label"><span>From job</span><span style="color: var(--muted); font-weight: 400; letter-spacing: 0;">tap to edit</span></div>
-      <div><span class="k">Facility:</span> Tesoro Refining — Martinez</div>
-      <div><span class="k">WO #:</span> 884201 · <span class="k">Date:</span> 11/19/26</div>
-      <div><span class="k">Space:</span> Vessel V-204</div>
-      <div><span class="k">Cust. Rep:</span> M. Alvarez</div>
-      <div><span class="k">Assembly:</span> N. gate muster point</div>
-      <div><span class="k">Hazards:</span> Atmos (O₂ def, Combust), Falling</div>
-      <div><span class="k">Monitor:</span> MultiRAE #4 (cal 11/02/26)</div>
+      <div class="inherit-label"><span>From job</span></div>
+      <div><span class="k">Facility:</span> <span id="ih-fac"></span></div>
+      <div><span class="k">WO #:</span> <span id="ih-wo"></span> · <span class="k">Date:</span> <span id="ih-date"></span></div>
+      <div><span class="k">Space:</span> <span id="ih-space"></span></div>
+      <div><span class="k">Assembly:</span> <span id="ih-assembly"></span></div>
+      <div><span class="k">Monitor:</span> <span id="ih-monitor"></span></div>
     </div>
 
     <h3 class="section-title" style="margin-top: 16px;">Rescue team & roles</h3>
     <label class="field-label">Rescue Supervisor</label>
-    <input type="text" class="text-input" value="J. Stockwell" style="margin-bottom: 10px;">
+    <input type="text" class="text-input" id="rp-sup" style="margin-bottom: 10px;">
     <div class="two-col">
       <div>
         <label class="field-label">Rescuer 1</label>
-        <input type="text" class="text-input" value="D. Ortega">
+        <input type="text" class="text-input" id="rp-r1">
       </div>
       <div>
         <label class="field-label">Rescuer 2</label>
-        <input type="text" class="text-input" value="K. Nguyen">
+        <input type="text" class="text-input" id="rp-r2">
       </div>
     </div>
 
@@ -367,10 +396,11 @@
     </div>
 
     <h3 class="section-title" style="margin-top: 16px;">Team acknowledgement</h3>
-    <div class="sig-count">3 of 4 signed · 1 outstanding</div>
+    <div class="sig-count" id="sigCount"></div>
+    <div id="sigList" style="display:grid;gap:6px;margin-bottom:8px;"></div>
     <div style="display: grid; gap: 8px;">
-      <button class="btn-accent">Collect signature</button>
-      <button class="btn-outline disabled">Sign &amp; finalize plan</button>
+      <button class="btn-accent" id="collectSigBtn">Collect signature</button>
+      <button class="btn-outline disabled" id="finalizeBtn">Sign &amp; finalize plan</button>
     </div>
   </div>
 </main>
@@ -415,105 +445,65 @@
   </div>
 </main>
 
-<main class="wrap" id="view-new" hidden>
-  <div class="card">
-    <h2 style="font-family: var(--font-display); font-weight: 800; font-size: 20px; letter-spacing: -0.02em; margin: 0 0 4px;">New job</h2>
-    <div class="job-meta" style="margin-bottom: 14px;">Fill the job details — these flow into every form</div>
-
-    <label class="field-label">Customer / Facility</label>
-    <input type="text" class="text-input" id="nj-customer" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Work order #</label>
-    <input type="text" class="text-input" id="nj-wo" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Space description</label>
-    <input type="text" class="text-input" id="nj-space" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Customer representative</label>
-    <input type="text" class="text-input" id="nj-rep" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Date</label>
-    <input type="date" class="text-input" id="nj-date" style="margin-bottom: 10px;">
-
-    <label class="field-label">Lead / Supervisor</label>
-    <input type="text" class="text-input" id="nj-lead" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Attendant</label>
-    <input type="text" class="text-input" id="nj-attendant" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Emergency assembly location</label>
-    <input type="text" class="text-input" id="nj-assembly" placeholder="" style="margin-bottom: 10px;">
-
-    <label class="field-label">Atmospheric monitor</label>
-    <input type="text" class="text-input" id="nj-monitor" placeholder="" style="margin-bottom: 14px;">
-
-    <h3 class="section-title">Documents to include</h3>
-    <div style="display: grid; gap: 6px; margin-bottom: 14px;">
-      <label class="check-item"><span class="check-box on" data-doc="Permit">✓</span>Entry Permit</label>
-      <label class="check-item"><span class="check-box on" data-doc="Rescue Plan">✓</span>Rescue Plan</label>
-      <label class="check-item"><span class="check-box on" data-doc="JSA">✓</span>JSA</label>
-      <label class="check-item"><span class="check-box on" data-doc="Air / Entry Log">✓</span>Air / Entry Log</label>
-    </div>
-
-    <div style="display: grid; gap: 8px;">
-      <button class="btn-accent" id="nj-create">Create job</button>
-      <button class="btn-outline" id="nj-cancel">Cancel</button>
-    </div>
+<div class="sig-modal" id="docMenu" hidden>
+  <div class="sig-sheet">
+    <h3 class="section-title">Add document</h3>
+    <div id="docMenuList" style="display:grid;gap:8px;"></div>
+    <button class="btn-outline" id="docMenuClose" style="margin-top:10px;">Close</button>
   </div>
-</main>
+</div>
+
+<div class="sig-modal" id="sigModal" hidden>
+  <div class="sig-sheet">
+    <h3 class="section-title">Collect signature</h3>
+    <div id="sigPick" style="display:grid;gap:8px;"></div>
+    <div id="sigPad" hidden>
+      <div style="font-size:16px;font-weight:600;" id="sigWho"></div>
+      <div class="sig-role" id="sigWhoRole" style="margin-bottom:8px;"></div>
+      <canvas class="sig-canvas" id="sigCanvas"></canvas>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+        <button class="btn-outline" id="sigClear">Clear</button>
+        <button class="btn-accent" id="sigSave">Save signature</button>
+      </div>
+    </div>
+    <button class="btn-outline" id="sigClose" style="margin-top:10px;">Close</button>
+  </div>
+</div>
 
 <script>
-  // ============ MOCK DATA ============
-  const JOBS = [
-    {
-      num: 'MTR-26-0042',
-      customer: 'Tesoro Refining — Martinez',
-      wo: '884201',
-      space: 'Vessel V-204',
-      lead: 'J. Stockwell',
-      meta: 'Vessel V-204 entry · Nov 19',
-      status: 'active',
-      docs: [
-        { type: 'Permit', status: 'Signed', sub: '11/19 08:12', state: 'ok' },
-        { type: 'Rescue Plan', status: '3 of 4 signed', sub: 'in progress', state: 'partial' },
-        { type: 'JSA', status: '4 of 6 signed', sub: 'in progress', state: 'partial' },
-        { type: 'Air / Entry Log', status: 'Live · last 13:00', sub: 'open', state: 'live' },
-      ],
-    },
-    {
-      num: 'MTR-26-0041',
-      customer: 'Lodi WWTP',
-      wo: '884188',
-      space: 'Digester #3',
-      lead: 'J. Stockwell',
-      meta: 'Digester #3 · Nov 18',
-      status: 'active',
-      docs: [
-        { type: 'Permit', status: 'Signed', sub: '11/18 07:40', state: 'ok' },
-        { type: 'Rescue Plan', status: 'Signed', sub: '11/18 07:55', state: 'ok' },
-        { type: 'JSA', status: 'Signed', sub: '6 of 6 crew', state: 'ok' },
-        { type: 'Air / Entry Log', status: 'Live · last 12:30', sub: 'open', state: 'live' },
-      ],
-    },
-    {
-      num: 'MTR-26-0040',
-      customer: 'Diamond Foods — Stockton',
-      wo: '884120',
-      space: 'Silo 2',
-      lead: 'J. Stockwell',
-      meta: 'Silo cleanout · Nov 14',
-      status: 'done',
-      docs: [
-        { type: 'Permit', status: 'Signed', sub: '11/14', state: 'ok' },
-        { type: 'Rescue Plan', status: 'Signed', sub: '11/14', state: 'ok' },
-        { type: 'JSA', status: 'Signed', sub: '11/14', state: 'ok' },
-        { type: 'Air / Entry Log', status: 'Closed', sub: '8 readings', state: 'ok' },
-      ],
-    },
-  ];
+  // ============ JOBS ============
+  // Active jobs come from the scheduler. Blank jobs are made on the page.
+  let JOBS = [];
+  const DOC_TYPES = ['Rescue Plan', 'JSA', 'Permit', 'Air / Entry Log'];
+  const JOB_FIELDS = ['customer', 'num', 'wo', 'space', 'rep', 'date', 'lead', 'attendant', 'assembly', 'monitor'];
+  function fmtDay(iso) {
+    if (!iso) return '';
+    const d = new Date(iso + 'T00:00:00');
+    return d.toLocaleString('en-US', { month: 'short', day: 'numeric' });
+  }
+  function jobTitle(j) { return j.num || j.customer || 'New job'; }
+  function newJobObj(extra) {
+    const j = { num: '', customer: '', wo: '', space: '', rep: '', lead: '', attendant: '', assembly: '', monitor: '', date: '', meta: '', status: 'active', docs: [], team: {}, sigs: {} };
+    return Object.assign(j, extra || {});
+  }
+  async function loadJobs() {
+    try {
+      const r = await fetch('/api/jobs');
+      if (!r.ok) return;
+      const data = await r.json();
+      const local = JOBS.filter(j => !j.sid);
+      JOBS = (data.jobs || []).map(sj => newJobObj({
+        sid: sj.id,
+        customer: sj.clientName || '',
+        date: sj.startDate || '',
+        meta: [fmtDay(sj.startDate), fmtDay(sj.endDate)].filter(Boolean).join(' – '),
+      })).concat(local);
+    } catch (_) {}
+    renderJobs(document.querySelector('.filter-pill.on').dataset.filter);
+  }
 
   let currentJob = null;
-  const views = ['dashboard', 'job', 'form', 'book', 'new'];
+  const views = ['dashboard', 'job', 'form', 'book'];
 
   // ============ VIEW SWAP ============
   function show(view) {
@@ -521,15 +511,12 @@
     if (['job', 'form', 'book'].includes(view) && !currentJob) view = 'dashboard';
     views.forEach(v => document.getElementById('view-' + v).hidden = (v !== view));
     const backBtn = document.getElementById('backBtn');
-    const actionBtn = document.getElementById('actionBtn');
     const subLabel = document.getElementById('subLabel');
     backBtn.classList.toggle('hidden', view === 'dashboard');
-    actionBtn.classList.add('hidden');
     if (view === 'dashboard') subLabel.textContent = 'Rescue Book';
-    if (view === 'job') subLabel.textContent = 'Job · ' + currentJob.num;
-    if (view === 'form') subLabel.textContent = 'Rescue Plan · ' + currentJob.num;
-    if (view === 'book') subLabel.textContent = 'Book · ' + currentJob.num;
-    if (view === 'new') subLabel.textContent = 'New job';
+    if (view === 'job') subLabel.textContent = 'Job · ' + jobTitle(currentJob);
+    if (view === 'form') { subLabel.textContent = 'Rescue Plan · ' + jobTitle(currentJob); populateForm(); }
+    if (view === 'book') subLabel.textContent = 'Book · ' + jobTitle(currentJob);
     window.scrollTo(0, 0);
     // reset book state when (re)entering
     if (view === 'book') resetBook();
@@ -540,7 +527,6 @@
     if (!document.getElementById('view-book').hidden) return show('job');
     if (!document.getElementById('view-form').hidden) return show('job');
     if (!document.getElementById('view-job').hidden) return show('dashboard');
-    if (!document.getElementById('view-new').hidden) return show('dashboard');
   });
 
   // ============ DASHBOARD ============
@@ -558,11 +544,11 @@
       el.className = 'job-row';
       el.innerHTML = `
         <div class="job-row-top">
-          <div class="job-num">${j.num}</div>
+          <div class="job-num">${jobTitle(j)}</div>
           <span class="status-tag ${j.status === 'active' ? 'status-active' : 'status-done'}">${j.status === 'active' ? 'ACTIVE' : j.status === 'archived' ? 'ARCHIVED' : 'COMPLETE'}</span>
         </div>
-        <div class="job-cust">${j.customer}</div>
-        <div class="job-meta">${j.meta}</div>
+        ${j.num && j.customer ? `<div class="job-cust">${j.customer}</div>` : ''}
+        <div class="job-meta">${j.meta || ''}</div>
       `;
       el.addEventListener('click', () => openJob(j));
       list.appendChild(el);
@@ -578,99 +564,100 @@
   });
 
   document.getElementById('newJobBtn').addEventListener('click', () => {
-    // reset fields
-    ['nj-customer','nj-wo','nj-space','nj-rep','nj-lead','nj-attendant','nj-assembly','nj-monitor'].forEach(id => {
-      document.getElementById(id).value = '';
-    });
-    const today = new Date().toISOString().slice(0,10);
-    document.getElementById('nj-date').value = today;
-    document.querySelectorAll('#view-new .check-box').forEach(cb => {
-      cb.classList.add('on');
-      cb.textContent = '✓';
-    });
-    show('new');
-  });
-
-  // Create / Cancel
-  document.getElementById('nj-cancel').addEventListener('click', () => show('dashboard'));
-  document.getElementById('nj-create').addEventListener('click', () => {
-    const customer = document.getElementById('nj-customer').value.trim();
-    if (!customer) {
-      document.getElementById('nj-customer').focus();
-      document.getElementById('nj-customer').style.borderColor = 'var(--red)';
-      return;
-    }
-    // Generate job #
-    const year = new Date().getFullYear().toString().slice(-2);
-    const existing = JOBS.filter(j => j.num.startsWith('MTR-' + year + '-'));
-    const nextSeq = (existing.length + 1 + 42).toString().padStart(4, '0'); // continues after mock
-    const num = 'MTR-' + year + '-' + nextSeq;
-
-    const dateVal = document.getElementById('nj-date').value;
-    const d = new Date(dateVal + 'T00:00:00');
-    const meta = (document.getElementById('nj-space').value.trim() || 'New entry') + ' · ' +
-      d.toLocaleString('en-US', { month: 'short', day: 'numeric' });
-
-    // Selected docs
-    const selectedDocs = [];
-    document.querySelectorAll('#view-new .check-box.on').forEach(cb => {
-      const type = cb.dataset.doc;
-      selectedDocs.push({ type, status: 'Not started', sub: '', state: 'none' });
-    });
-
-    const job = {
-      num,
-      customer,
-      wo: document.getElementById('nj-wo').value.trim(),
-      space: document.getElementById('nj-space').value.trim(),
-      rep: document.getElementById('nj-rep').value.trim(),
-      lead: document.getElementById('nj-lead').value.trim(),
-      attendant: document.getElementById('nj-attendant').value.trim(),
-      assembly: document.getElementById('nj-assembly').value.trim(),
-      monitor: document.getElementById('nj-monitor').value.trim(),
-      date: dateVal,
-      meta,
-      status: 'active',
-      docs: selectedDocs,
-    };
-
+    const job = newJobObj({ date: new Date().toISOString().slice(0, 10) });
     JOBS.unshift(job);
-    renderJobs('active');
+    renderJobs(document.querySelector('.filter-pill.on').dataset.filter);
     openJob(job);
   });
 
   // ============ JOB DETAIL ============
   function openJob(job) {
     currentJob = job;
-    document.getElementById('jobNum').textContent = job.num;
-    document.getElementById('jobCust').textContent = job.customer;
-    document.getElementById('jobMeta').textContent = `WO #${job.wo} · ${job.space} · Lead: ${job.lead}`;
-    const status = document.getElementById('jobStatus');
-    status.textContent = job.status === 'active' ? 'ACTIVE' : job.status === 'archived' ? 'ARCHIVED' : 'COMPLETE';
-    status.className = 'status-tag ' + (job.status === 'active' ? 'status-active' : 'status-done');
-
-    const tiles = document.getElementById('docTiles');
-    tiles.innerHTML = '';
-    job.docs.forEach(d => {
-      const el = document.createElement('div');
-      el.className = 'tile' + (d.state === 'live' ? ' live' : '');
-      let statusClass = '';
-      if (d.state === 'ok') statusClass = 'ok';
-      if (d.state === 'live') statusClass = 'live';
-      const statusText = d.status || 'Not started';
-      el.innerHTML = `<div class="tile-name">${d.type}</div><div class="tile-status ${statusClass}">${d.state === "none" ? "" : "● "}${statusText}</div>`;
-      el.addEventListener('click', () => {
-        if (d.type === 'Rescue Plan') show('form');
-        else alert(d.type + ' form — not built yet in this preview.');
-      });
-      tiles.appendChild(el);
-    });
-
-    updateArchiveBtn();
+    document.querySelectorAll('[data-jf]').forEach(inp => { inp.value = job[inp.dataset.jf] || ''; });
+    refreshJobHeader();
+    renderTiles();
     show('job');
   }
 
+  function refreshJobHeader() {
+    const job = currentJob;
+    document.getElementById('jobNum').textContent = jobTitle(job);
+    document.getElementById('jobMeta').textContent = job.meta || '';
+    const status = document.getElementById('jobStatus');
+    status.textContent = job.status === 'active' ? 'ACTIVE' : job.status === 'archived' ? 'ARCHIVED' : 'COMPLETE';
+    status.className = 'status-tag ' + (job.status === 'active' ? 'status-active' : 'status-done');
+    document.getElementById('subLabel').textContent = 'Job · ' + jobTitle(job);
+    updateArchiveBtn();
+  }
+
+  document.querySelectorAll('[data-jf]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      if (!currentJob) return;
+      currentJob[inp.dataset.jf] = inp.value.trim();
+      refreshJobHeader();
+    });
+  });
+
+  const PRINT_KIND = { 'Permit': 'permit', 'Rescue Plan': 'plan', 'JSA': 'jsa', 'Air / Entry Log': 'air' };
+
+  function renderTiles() {
+    const tiles = document.getElementById('docTiles');
+    tiles.innerHTML = '';
+    currentJob.docs.forEach(d => {
+      const el = document.createElement('div');
+      el.className = 'tile';
+      el.innerHTML = `<div class="tile-name">${d.type}</div><div class="tile-status">${d.status || 'Not started'}</div><button class="btn-outline tile-print" style="margin-top:10px;">Print ${d.type}</button>`;
+      el.addEventListener('click', () => {
+        if (d.type === 'Rescue Plan') show('form');
+        else alert(d.type + ' form is not built yet.');
+      });
+      el.querySelector('.tile-print').addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        doPrint(PRINT_KIND[d.type]);
+      });
+      tiles.appendChild(el);
+    });
+  }
+
+  document.getElementById('addDocBtn').addEventListener('click', () => {
+    const list = document.getElementById('docMenuList');
+    list.innerHTML = '';
+    DOC_TYPES.forEach(t => {
+      const added = currentJob.docs.some(d => d.type === t);
+      const b = document.createElement('button');
+      b.className = added ? 'btn-outline disabled' : 'btn-accent';
+      b.textContent = t + (added ? ' · added' : '');
+      if (!added) b.addEventListener('click', () => {
+        currentJob.docs.push({ type: t, status: 'Not started', state: 'none' });
+        document.getElementById('docMenu').hidden = true;
+        renderTiles();
+      });
+      list.appendChild(b);
+    });
+    document.getElementById('docMenu').hidden = false;
+  });
+  document.getElementById('docMenuClose').addEventListener('click', () => { document.getElementById('docMenu').hidden = true; });
+
   document.getElementById('goBookBtn').addEventListener('click', () => show('book'));
+
+  // Rescue Plan form reads the shared job information
+  function populateForm() {
+    const j = currentJob;
+    document.getElementById('ih-fac').textContent = j.customer;
+    document.getElementById('ih-wo').textContent = j.wo;
+    document.getElementById('ih-date').textContent = j.date ? fmtDay(j.date) : '';
+    document.getElementById('ih-space').textContent = j.space;
+    document.getElementById('ih-assembly').textContent = j.assembly;
+    document.getElementById('ih-monitor').textContent = j.monitor;
+    const t = j.team || (j.team = {});
+    document.getElementById('rp-sup').value = t.sup !== undefined ? t.sup : j.lead;
+    document.getElementById('rp-r1').value = t.r1 || '';
+    document.getElementById('rp-r2').value = t.r2 || '';
+    renderSigs();
+  }
+  [['rp-sup','sup'],['rp-r1','r1'],['rp-r2','r2']].forEach(([id,k]) => {
+    document.getElementById(id).addEventListener('input', e => { if (currentJob) (currentJob.team || (currentJob.team = {}))[k] = e.target.value.trim(); });
+  });
 
   // ============ FORM: pill + checkbox toggles ============
   document.addEventListener('click', (e) => {
@@ -769,23 +756,54 @@
     document.getElementById('preGenActions').hidden = true;
     document.getElementById('docSelectBox').hidden = true;
     document.getElementById('postGenActions').hidden = false;
-    document.getElementById('genJobNum').textContent = currentJob.num;
+    document.getElementById('genJobNum').textContent = jobTitle(currentJob);
     const now = new Date();
     const hhmm = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
-    document.getElementById('genMeta').textContent = `${currentJob.num}-book.pdf · ${n} doc${n>1?'s':''} · generated ${hhmm}`;
+    document.getElementById('genMeta').textContent = `${jobTitle(currentJob)}-book.pdf · ${n} doc${n>1?'s':''} · generated ${hhmm}`;
   });
 
   document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => show('job')));
 
-  function doPrint(kind) {
+  const PRINT_LABELS = {
+    'Customer/Facility:': j => j.customer, 'Facility:': j => j.customer,
+    'JOB #:': j => j.num,
+    'Work order #:': j => j.wo, 'Work Order #:': j => j.wo,
+    'Space Description:': j => j.space, 'Description of space:': j => j.space, 'Confined Space Description:': j => j.space,
+    'Customer Representative:': j => j.rep, 'Representative:': j => j.rep,
+    'Date:': j => j.date ? fmtDay(j.date) : '',
+    'Job Lead Man:': j => j.lead,
+    'Rescue Supervisor:': j => (j.team || {}).sup !== undefined ? j.team.sup : j.lead,
+    'Rescuer 1:': j => (j.team || {}).r1 || '', 'Rescuer 2:': j => (j.team || {}).r2 || '',
+    'Attendant:': j => j.attendant, 'Attendant Name:': j => j.attendant,
+    'Emergency Assembly Location:': j => j.assembly,
+    'Atmospheric Monitor:': j => j.monitor,
+  };
+  function fillPrintDocs() {
+    if (!currentJob) return;
+    document.querySelectorAll('.print-doc .pd-field').forEach(f => {
+      const lab = f.querySelector('.pd-label'), val = f.querySelector('.pd-value');
+      if (!lab || !val) return;
+      const fn = PRINT_LABELS[lab.textContent.trim()];
+      if (fn) val.textContent = fn(currentJob) || '';
+    });
+  }
+  function doPrint(kind, skip) {
+    fillPrintDocs();
     document.body.classList.add('print-' + kind);
-    window.onafterprint = () => { document.body.classList.remove('print-' + kind); window.onafterprint = null; };
+    (skip || []).forEach(k => document.querySelector('.print-doc.' + k).classList.add('skip'));
+    window.onafterprint = () => {
+      document.body.classList.remove('print-' + kind);
+      document.querySelectorAll('.print-doc.skip').forEach(e => e.classList.remove('skip'));
+      window.onafterprint = null;
+    };
     window.print();
   }
   document.getElementById('printBtn').addEventListener('click', () => {
-    // Book: print whichever docs are selected, using in-book marker.
-    // Simpler: print the full book (all four) since the in-book replicas don't yet reflect selection state.
-    doPrint('book');
+    const chosen = [...document.querySelectorAll('#docSelList .doc-sel')]
+      .filter(r => r.querySelector('.doc-check.on'))
+      .map(r => PRINT_KIND[currentJob.docs[+r.dataset.idx].type]);
+    const skip = Object.values(PRINT_KIND).filter(k => !chosen.includes(k));
+    doPrint('book', skip);
   });
   document.getElementById('emailBtn').addEventListener('click', () => alert('Email flow — wires to Outlook/Power Automate in production.'));
   document.getElementById('linkBtn').addEventListener('click', () => alert('SharePoint link copy — wires to SharePoint in production.'));
@@ -814,9 +832,90 @@
     show('dashboard');
   });
 
+
+  // ============ RESCUE PLAN SIGNATURES ============
+  const SIG_ROLES = [
+    { key: 'sup', id: 'rp-sup', role: 'Rescue Supervisor' },
+    { key: 'r1',  id: 'rp-r1',  role: 'Rescuer 1' },
+    { key: 'r2',  id: 'rp-r2',  role: 'Rescuer 2' },
+  ];
+  function getSigs() { return currentJob ? (currentJob.sigs || (currentJob.sigs = {})) : {}; }
+  function sigPeople() {
+    return SIG_ROLES.map(r => ({ ...r, name: document.getElementById(r.id).value.trim() })).filter(p => p.name);
+  }
+  function renderSigs() {
+    const people = sigPeople();
+    const signed = people.filter(p => getSigs()[p.key] && getSigs()[p.key].name === p.name).length;
+    document.getElementById('sigCount').textContent = people.length ? `${signed} of ${people.length} signed · ${people.length - signed} outstanding` : '';
+    const list = document.getElementById('sigList');
+    list.innerHTML = '';
+    people.forEach(p => {
+      const sg = getSigs()[p.key] && getSigs()[p.key].name === p.name ? getSigs()[p.key] : null;
+      const row = document.createElement('div');
+      row.className = 'sig-row';
+      row.innerHTML = `<div><div>${p.name}</div><div class="sig-role">${p.role}${sg ? ' · ' + sg.time : ''}</div></div>` + (sg ? `<img src="${sg.img}" alt="">` : '');
+      list.appendChild(row);
+    });
+    const fin = document.getElementById('finalizeBtn');
+    const all = people.length > 0 && signed === people.length;
+    fin.classList.toggle('disabled', !all);
+  }
+  const sigCanvas = document.getElementById('sigCanvas');
+  const sctx = sigCanvas.getContext('2d');
+  let sigDrawing = false, sigInk = false, sigCurrent = null;
+  function sizeCanvas() {
+    const r = sigCanvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    sigCanvas.width = Math.round(r.width * ratio);
+    sigCanvas.height = Math.round(r.height * ratio);
+    sctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    sctx.lineWidth = 2.5; sctx.lineCap = 'round'; sctx.lineJoin = 'round'; sctx.strokeStyle = '#000';
+    sigInk = false;
+  }
+  function sigPos(e) { const r = sigCanvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  sigCanvas.addEventListener('pointerdown', e => { sigDrawing = true; sigCanvas.setPointerCapture(e.pointerId); const p = sigPos(e); sctx.beginPath(); sctx.moveTo(p.x, p.y); sctx.lineTo(p.x + 0.01, p.y + 0.01); sctx.stroke(); sigInk = true; });
+  sigCanvas.addEventListener('pointermove', e => { if (!sigDrawing) return; const p = sigPos(e); sctx.lineTo(p.x, p.y); sctx.stroke(); });
+  ['pointerup','pointercancel'].forEach(t => sigCanvas.addEventListener(t, () => { sigDrawing = false; }));
+  function sigShowPicker() {
+    const pick = document.getElementById('sigPick');
+    pick.innerHTML = '';
+    document.getElementById('sigPad').hidden = true;
+    pick.hidden = false;
+    sigPeople().forEach(p => {
+      const done = getSigs()[p.key] && getSigs()[p.key].name === p.name;
+      const b = document.createElement('button');
+      b.className = done ? 'btn-outline' : 'btn-accent';
+      b.textContent = p.name + ' · ' + p.role + (done ? ' · signed' : '');
+      b.addEventListener('click', () => {
+        sigCurrent = p;
+        pick.hidden = true;
+        document.getElementById('sigPad').hidden = false;
+        document.getElementById('sigWho').textContent = p.name;
+        document.getElementById('sigWhoRole').textContent = p.role;
+        sizeCanvas();
+      });
+      pick.appendChild(b);
+    });
+  }
+  document.getElementById('collectSigBtn').addEventListener('click', () => { document.getElementById('sigModal').hidden = false; sigShowPicker(); });
+  document.getElementById('sigClose').addEventListener('click', () => { document.getElementById('sigModal').hidden = true; });
+  document.getElementById('sigClear').addEventListener('click', sizeCanvas);
+  document.getElementById('sigSave').addEventListener('click', () => {
+    if (!sigCurrent || !sigInk) return;
+    const now = new Date();
+    getSigs()[sigCurrent.key] = {
+      name: sigCurrent.name,
+      img: sigCanvas.toDataURL('image/png'),
+      time: now.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' }) + ' ' + String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0'),
+    };
+    renderSigs();
+    sigShowPicker();
+  });
+  SIG_ROLES.forEach(r => document.getElementById(r.id).addEventListener('input', renderSigs));
   // ============ BOOT ============
   renderJobs('active');
   show('dashboard');
+  loadJobs();
 </script>
 
 

@@ -12,6 +12,21 @@ here describing what changed.
 
 ---
 
+## 1.40.0 — 2026-12-17
+
+- Rescue Documents opens on the active jobs from the scheduler, with a Blank job
+  button for emergency jobs. New public `/api/jobs` returns client name, dates
+  and times only.
+- Each job has a job information section shared by every document, and an Add
+  document menu (Rescue Plan, JSA, Permit, Air / Entry Log).
+- Each document prints on its own, filled from the job information. Build book
+  prints only the documents ticked.
+- Rescue Plan: Collect signature takes finger signatures from the supervisor and
+  rescuers named on the plan.
+- Home button added to the Rescue Documents header.
+- Jobs, documents and signatures are held only while the page is open until
+  storage is set up with IT.
+
 ## 1.39.0 — 2026-12-09
 
 - Print and Export > Excel now ask for a From and To date and include only the
