@@ -606,11 +606,13 @@
     currentJob.docs.forEach(d => {
       const el = document.createElement('div');
       el.className = 'tile';
-      el.innerHTML = `<div class="tile-name">${d.type}</div><div class="tile-status">${d.status || 'Not started'}</div><button class="btn-outline tile-print" style="margin-top:10px;">Print ${d.type}</button>`;
-      el.addEventListener('click', () => {
+      el.innerHTML = `<div class="tile-name">${d.type}</div><div class="tile-status">${d.status || 'Not started'}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;"><button class="btn-accent tile-edit">Edit</button><button class="btn-outline tile-print">Print</button></div>`;
+      const openDoc = () => {
         if (d.type === 'Rescue Plan') show('form');
         else alert(d.type + ' form is not built yet.');
-      });
+      };
+      el.addEventListener('click', openDoc);
+      el.querySelector('.tile-edit').addEventListener('click', (ev) => { ev.stopPropagation(); openDoc(); });
       el.querySelector('.tile-print').addEventListener('click', (ev) => {
         ev.stopPropagation();
         doPrint(PRINT_KIND[d.type]);
