@@ -268,9 +268,9 @@
     <label class="field-label">Date</label>
     <input type="date" class="text-input" data-jf="date" style="margin-bottom: 10px;">
     <label class="field-label">Lead / Supervisor</label>
-    <input type="text" class="text-input" data-jf="lead" style="margin-bottom: 10px;">
+    <input type="text" class="text-input" data-jf="lead" list="rosterList" style="margin-bottom: 10px;">
     <label class="field-label">Attendant</label>
-    <input type="text" class="text-input" data-jf="attendant" style="margin-bottom: 10px;">
+    <input type="text" class="text-input" data-jf="attendant" list="rosterList" style="margin-bottom: 10px;">
     <label class="field-label">Emergency assembly location</label>
     <input type="text" class="text-input" data-jf="assembly" style="margin-bottom: 10px;">
     <label class="field-label">Atmospheric monitor</label>
@@ -301,15 +301,15 @@
 
     <h3 class="section-title" style="margin-top: 16px;">Rescue team & roles</h3>
     <label class="field-label">Rescue Supervisor</label>
-    <input type="text" class="text-input" id="rp-sup" style="margin-bottom: 10px;">
+    <input type="text" class="text-input" id="rp-sup" list="rosterList" style="margin-bottom: 10px;">
     <div class="two-col">
       <div>
         <label class="field-label">Rescuer 1</label>
-        <input type="text" class="text-input" id="rp-r1">
+        <input type="text" class="text-input" id="rp-r1" list="rosterList">
       </div>
       <div>
         <label class="field-label">Rescuer 2</label>
-        <input type="text" class="text-input" id="rp-r2">
+        <input type="text" class="text-input" id="rp-r2" list="rosterList">
       </div>
     </div>
 
@@ -455,6 +455,8 @@
     </div>
   </div>
 </main>
+
+<datalist id="rosterList"></datalist>
 
 <div class="sig-modal" id="sig2Modal" hidden>
   <div class="sig-sheet">
@@ -1064,11 +1066,13 @@
     const box = document.getElementById('docForm');
     box.innerHTML = '';
     const sets = (k, v) => { st[k] = v; };
+    const EMP = /^(attendant|attendant name|entry supervisor|supervisor name|supervisor|job lead man|rescue supervisor|name|entrant name)$/i;
     const inp = (label, k, def) => {
       const w = document.createElement('div'); w.style.marginBottom = '10px';
       w.innerHTML = '<label class="field-label"></label><input type="text" class="text-input">';
       w.firstChild.textContent = label;
       const i = w.querySelector('input');
+      if (EMP.test(label.trim())) i.setAttribute('list', 'rosterList');
       i.value = st[k] !== undefined ? st[k] : (def || '');
       i.addEventListener('input', () => sets(k, i.value));
       return w;
@@ -1104,7 +1108,7 @@
         const lab = document.createElement('label'); lab.className = 'field-label'; lab.textContent = it.label; w.appendChild(lab);
         const cur = st[it.k] || {};
         if (it.withName) {
-          const i = document.createElement('input'); i.type = 'text'; i.className = 'text-input'; i.placeholder = 'Name'; i.value = cur.name || ''; i.style.marginBottom = '6px';
+          const i = document.createElement('input'); i.type = 'text'; i.className = 'text-input'; i.placeholder = 'Name'; i.setAttribute('list', 'rosterList'); i.value = cur.name || ''; i.style.marginBottom = '6px';
           i.addEventListener('input', () => { st[it.k] = Object.assign({}, st[it.k], { name: i.value }); });
           w.appendChild(i);
         }
@@ -1252,10 +1256,23 @@
     sigShowPicker();
   });
   SIG_ROLES.forEach(r => document.getElementById(r.id).addEventListener('input', renderSigs));
+  // ============ EMPLOYEE NAMES ============
+  async function loadRoster() {
+    try {
+      const r = await fetch('/api/roster');
+      if (!r.ok) return;
+      const list = await r.json();
+      const dl = document.getElementById('rosterList');
+      dl.innerHTML = '';
+      list.map(e => e.name).sort((a, b) => a.localeCompare(b)).forEach(n => { const o = document.createElement('option'); o.value = n; dl.appendChild(o); });
+    } catch (_) {}
+  }
+
   // ============ BOOT ============
   renderJobs('active');
   show('dashboard');
   loadJobs();
+  loadRoster();
 </script>
 
 

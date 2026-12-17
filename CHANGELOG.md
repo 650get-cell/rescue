@@ -19,6 +19,9 @@ here describing what changed.
   and prints into the paper layout.
 - Finger signatures on the Permit, JSA (8 employees) and Air / Entry Log.
 - Each document tile on the job page has Edit and Print buttons.
+- Employee name fields (lead, attendant, rescue team, supervisors, entrants, JSA
+  signers) show a drop down of everyone on the availability roster; other names
+  can still be typed.
 - Entries are held only while the page is open until storage is set up with IT.
 
 ## 1.40.0 — 2026-12-17
