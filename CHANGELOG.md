@@ -12,6 +12,15 @@ here describing what changed.
 
 ---
 
+## 1.41.0 — 2026-12-17
+
+- Rescue Documents: Edit opens on-screen forms for the Permit, JSA and Air / Entry
+  Log, built from each printed layout. Job information fills in automatically
+  and prints into the paper layout.
+- Finger signatures on the Permit, JSA (8 employees) and Air / Entry Log.
+- Each document tile on the job page has Edit and Print buttons.
+- Entries are held only while the page is open until storage is set up with IT.
+
 ## 1.40.0 — 2026-12-17
 
 - Rescue Documents opens on the active jobs from the scheduler, with a Blank job

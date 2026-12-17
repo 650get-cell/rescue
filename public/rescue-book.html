@@ -141,6 +141,12 @@
   .sig-row img { height: 34px; max-width: 120px; object-fit: contain; }
   .sig-role { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
 
+  .opt { display: flex; align-items: center; gap: 10px; padding: 9px 0; cursor: pointer; font-size: 14px; }
+  .opt .check-box { width: 22px; height: 22px; font-size: 14px; }
+  .rowcard { border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+  .rowcard-title { font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--red); margin-bottom: 8px; }
+  .sig-thumb { display: block; height: 48px; max-width: 100%; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
+
   /* ============ PRINT-ONLY PDF-REPLICA LAYOUTS ============ */
   .print-doc { display: none; }
 
@@ -148,7 +154,7 @@
 
   @media print {
     .top, .filter-row, .search, .btn-outline, .btn-accent, .btn-dark, .new-job-btn,
-    #view-dashboard, #view-job, #view-form, #view-book { display: none !important; }
+    #view-dashboard, #view-job, #view-form, #view-book, #view-doc { display: none !important; }
     body { background: #fff; font-family: "Inter", Arial, sans-serif; font-size: 9pt; color: #000; }
     .wrap { max-width: none; padding: 0; margin: 0; display: block; }
 
@@ -405,6 +411,11 @@
   </div>
 </main>
 
+<!-- ============ VIEW: DOCUMENT FORM ============ -->
+<main class="wrap" id="view-doc" hidden>
+  <div class="card" id="docForm"></div>
+</main>
+
 <!-- ============ VIEW: BOOK ============ -->
 <main class="wrap" id="view-book" hidden>
   <div class="card">
@@ -444,6 +455,18 @@
     </div>
   </div>
 </main>
+
+<div class="sig-modal" id="sig2Modal" hidden>
+  <div class="sig-sheet">
+    <div style="font-size:16px;font-weight:600;margin-bottom:8px;" id="sig2Who"></div>
+    <canvas class="sig-canvas" id="sig2Canvas"></canvas>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;">
+      <button class="btn-outline" id="sig2Clear">Clear</button>
+      <button class="btn-accent" id="sig2Save">Save signature</button>
+    </div>
+    <button class="btn-outline" id="sig2Close" style="margin-top:10px;">Close</button>
+  </div>
+</div>
 
 <div class="sig-modal" id="docMenu" hidden>
   <div class="sig-sheet">
@@ -503,7 +526,7 @@
   }
 
   let currentJob = null;
-  const views = ['dashboard', 'job', 'form', 'book'];
+  const views = ['dashboard', 'job', 'form', 'book', 'doc'];
 
   // ============ VIEW SWAP ============
   function show(view) {
@@ -517,6 +540,7 @@
     if (view === 'job') subLabel.textContent = 'Job · ' + jobTitle(currentJob);
     if (view === 'form') { subLabel.textContent = 'Rescue Plan · ' + jobTitle(currentJob); populateForm(); }
     if (view === 'book') subLabel.textContent = 'Book · ' + jobTitle(currentJob);
+    if (view === 'doc') { subLabel.textContent = KIND_NAME[openKind] + ' · ' + jobTitle(currentJob); renderDoc(); }
     window.scrollTo(0, 0);
     // reset book state when (re)entering
     if (view === 'book') resetBook();
@@ -525,7 +549,7 @@
   document.getElementById('backBtn').addEventListener('click', () => {
     const d = document.getElementById('view-dashboard');
     if (!document.getElementById('view-book').hidden) return show('job');
-    if (!document.getElementById('view-form').hidden) return show('job');
+    if (!document.getElementById('view-form').hidden || !document.getElementById('view-doc').hidden) return show('job');
     if (!document.getElementById('view-job').hidden) return show('dashboard');
   });
 
@@ -607,12 +631,12 @@
       const el = document.createElement('div');
       el.className = 'tile';
       el.innerHTML = `<div class="tile-name">${d.type}</div><div class="tile-status">${d.status || 'Not started'}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;"><button class="btn-accent tile-edit">Edit</button><button class="btn-outline tile-print">Print</button></div>`;
-      const openDoc = () => {
+      const openThis = () => {
         if (d.type === 'Rescue Plan') show('form');
-        else alert(d.type + ' form is not built yet.');
+        else openDoc(DOC_KIND[d.type]);
       };
-      el.addEventListener('click', openDoc);
-      el.querySelector('.tile-edit').addEventListener('click', (ev) => { ev.stopPropagation(); openDoc(); });
+      el.addEventListener("click", openThis);
+      el.querySelector('.tile-edit').addEventListener("click", (ev) => { ev.stopPropagation(); openThis(); });
       el.querySelector('.tile-print').addEventListener('click', (ev) => {
         ev.stopPropagation();
         doPrint(PRINT_KIND[d.type]);
@@ -782,7 +806,8 @@
   };
   function fillPrintDocs() {
     if (!currentJob) return;
-    document.querySelectorAll('.print-doc .pd-field').forEach(f => {
+    applyDocs();
+    document.querySelectorAll('.print-doc.plan .pd-field').forEach(f => {
       const lab = f.querySelector('.pd-label'), val = f.querySelector('.pd-value');
       if (!lab || !val) return;
       const fn = PRINT_LABELS[lab.textContent.trim()];
@@ -810,6 +835,319 @@
   document.getElementById('emailBtn').addEventListener('click', () => alert('Email flow — wires to Outlook/Power Automate in production.'));
   document.getElementById('linkBtn').addEventListener('click', () => alert('SharePoint link copy — wires to SharePoint in production.'));
   document.getElementById('saveBtn').addEventListener('click', () => alert('Device save — wires to file download in production.'));
+
+  // ============ DOCUMENT FORMS (Permit, JSA, Air / Entry Log) ============
+  // Each form is built from that document's printed layout, so the fields
+  // match the paper form. Entries live on the job and print into the layout.
+  const DOC_KIND = { 'Permit': 'permit', 'JSA': 'jsa', 'Air / Entry Log': 'air' };
+  const KIND_NAME = { permit: 'Permit', jsa: 'JSA', air: 'Air / Entry Log' };
+  const itemCache = {};
+  const NB = /\u00a0/g;
+  const clean = t => t.replace(NB, ' ').replace(/\s+/g, ' ').trim();
+  const BLANK = /_{3,}/g;
+  const BLANK1 = /_{3,}/;
+
+  function docState(kind) {
+    if (!currentJob.data) currentJob.data = {};
+    return currentJob.data[kind] || (currentJob.data[kind] = {});
+  }
+
+  function parseDoc(kind) {
+    const root = document.querySelector('.print-doc.' + kind);
+    const items = [];
+    let n = 0;
+    const seenLabels = {};
+    const key = () => 'k' + (n++);
+
+    function blankLabel(text, idx) {
+      const parts = text.split(BLANK);
+      let seg = clean(parts[idx] || '').replace(/[:\-–]+$/, '').trim();
+      if (seg.length > 40) seg = seg.slice(-40);
+      return seg || 'Entry';
+    }
+    // text nodes holding underscores become fill-in blanks that print in place
+    function blanksFor(textNode, labelOverride) {
+      const orig = textNode.nodeValue;
+      const count = (orig.match(BLANK) || []).length;
+      if (!count) return null;
+      const keys = [], labels = [];
+      for (let i = 0; i < count; i++) { keys.push(key()); labels.push(labelOverride || blankLabel(orig, i)); }
+      const rec = { type: 'blanks', keys, labels };
+      rec.apply = (job) => {
+        const st = (job.data && job.data[kind]) || {};
+        let i = 0;
+        textNode.nodeValue = orig.replace(BLANK, m => { const v = st[keys[i++]]; return v ? v : m; });
+      };
+      return rec;
+    }
+
+    function fieldItem(label, node) {
+      const k = key();
+      const fn = PRINT_LABELS[label];
+      const def = fn && !seenLabels[label] ? fn : null;
+      seenLabels[label] = true;
+      items.push({ type: 'field', k, label: label.replace(/:$/, ''), def,
+        apply: job => { const st = (job.data && job.data[kind]) || {}; node.textContent = st[k] !== undefined ? st[k] : (def ? (def(job) || '') : ''); } });
+    }
+
+    function sigItem(label, applyFn, withName) {
+      const k = key();
+      items.push({ type: 'sig', k, label, withName, apply: job => { const st = (job.data && job.data[kind]) || {}; applyFn(st[k]); } });
+    }
+
+    function checkLine(c) {
+      const tokens = [];
+      c.childNodes.forEach(nd => {
+        if (nd.nodeType === 1 && nd.classList.contains('pd-check')) tokens.push({ t: 'check', node: nd });
+        else if (nd.nodeType === 1 && nd.tagName === 'STRONG') tokens.push({ t: 'strong', text: clean(nd.textContent).replace(/:$/, '') });
+        else if (nd.nodeType === 3) tokens.push({ t: 'text', node: nd });
+      });
+      if (tokens.length && tokens[0].t === 'text') {
+        const lead = clean(tokens[0].node.nodeValue);
+        if (lead.length > 3 && !BLANK1.test(lead)) items.push({ type: 'sub', label: lead });
+      }
+      let pend = [];
+      tokens.forEach((tk, i) => {
+        if (tk.t === 'strong') { pend.push(tk.text); return; }
+        if (tk.t !== 'check') return;
+        let label = '';
+        const recs = [];
+        for (let j = i + 1; j < tokens.length && tokens[j].t === 'text'; j++) {
+          label += tokens[j].node.nodeValue;
+          const rec = blanksFor(tokens[j].node);
+          if (rec) recs.push(rec);
+        }
+        label = clean(label.replace(BLANK, ' '));
+        if (!label && pend.length) label = pend.pop();
+        pend.forEach(h => items.push({ type: 'sub', label: h }));
+        pend = [];
+        const k = key();
+        items.push({ type: 'check', k, label: label.replace(/:$/, '') || 'Yes',
+          apply: job => { const st = (job.data && job.data[kind]) || {}; tk.node.classList.toggle('on', !!st[k]); } });
+        recs.forEach(r => { if (r.keys.length === 1) r.labels = ['']; items.push(r); });
+      });
+    }
+
+    function blankLine(c) {
+      c.childNodes.forEach(nd => {
+        if (nd.nodeType !== 3 || !BLANK1.test(nd.nodeValue)) return;
+        BLANK.lastIndex = 0;
+        const label = clean(nd.nodeValue.split(BLANK)[0]).replace(/[:\-–]+$/, '').trim();
+        if (/signature|representative/i.test(nd.nodeValue.split(BLANK)[0]) && (nd.nodeValue.match(BLANK) || []).length === 1) {
+          const origHTML = c.innerHTML;
+          sigItem(label || 'Signature', v => {
+            if (v && v.img) c.innerHTML = label + ': <img src="' + v.img + '" style="height:22pt;vertical-align:middle">';
+            else c.innerHTML = origHTML;
+          });
+        } else {
+          const rec = blanksFor(nd);
+          if (rec) items.push(rec);
+        }
+      });
+    }
+
+    function table(t) {
+      const rows = [...t.querySelectorAll('tr')];
+      const heads = [...(rows[0] ? rows[0].children : [])].every(e => e.tagName === 'TH') && rows[0].children.length ? [...rows[0].children].map(e => clean(e.textContent)) : null;
+      const body = heads ? rows.slice(1) : rows;
+      if (heads) {
+        const trs = body.map(tr => {
+          const cells = [...tr.children];
+          const lead = clean(cells[0].textContent);
+          return { tr, cells, lead };
+        });
+        trs.forEach((r, ri) => {
+          const fields = [];
+          r.cells.forEach((cell, ci) => {
+            if (ci === 0 && r.lead) return;
+            const k = key();
+            const orig = cell.innerHTML;
+            fields.push({ k, label: heads[ci] || '', cell });
+            // applied below
+          });
+          items.push({ type: 'rowcard', title: r.lead || ('Entry ' + (ri + 1)), fields,
+            apply: job => { const st = (job.data && job.data[kind]) || {}; fields.forEach(f => { const v = st[f.k]; f.cell.innerHTML = v ? '' : '&nbsp;'; if (v) f.cell.textContent = v; }); } });
+        });
+      } else {
+        // parameter rows with readings across: one card per reading
+        const lead = body.map(r => clean(r.children[0].textContent));
+        const cols = body[0].children.length - 1;
+        for (let ci = 1; ci <= cols; ci++) {
+          const fields = body.map((r, ri) => ({ k: key(), label: lead[ri], cell: r.children[ci] }));
+          items.push({ type: 'rowcard', title: 'Reading ' + ci, fields,
+            apply: job => { const st = (job.data && job.data[kind]) || {}; fields.forEach(f => { const v = st[f.k]; f.cell.textContent = v || ''; }); } });
+        }
+      }
+    }
+
+    function walk(el) {
+      [...el.children].forEach(c => {
+        if (c.classList.contains('pd-bar')) { items.push({ type: 'h', label: clean(c.textContent) }); return; }
+        if (c.classList.contains('pd-head')) { c.querySelectorAll('div').forEach(d => { if (!d.children.length && BLANK1.test(d.textContent)) { BLANK.lastIndex = 0; blankLine(d); } BLANK.lastIndex = 0; }); return; }
+        if (c.classList.contains('pd-row')) {
+          [...c.children].forEach(f => {
+            const lab = f.querySelector('.pd-label'), val = f.querySelector('.pd-value');
+            if (lab && val) fieldItem(clean(lab.textContent), val);
+            else if (f.querySelector('.pd-check')) checkLine(f);
+          });
+          return;
+        }
+        if (c.classList.contains('pd-sig-row')) {
+          [...c.children].forEach(s => {
+            const label = clean(s.textContent);
+            const origHTML = s.innerHTML;
+            if (/signature/i.test(label)) sigItem(label, v => { s.innerHTML = origHTML; if (v && v.img) s.insertAdjacentHTML('afterbegin', '<img src="' + v.img + '" style="height:26pt;display:block;margin:0 auto">'); });
+            else { const k = key(); items.push({ type: 'field', k, label: label.replace(/\s*[—-]\s*Print$/i, ' name'), apply: job => { const st = (job.data && job.data[kind]) || {}; s.innerHTML = origHTML; if (st[k]) s.insertAdjacentHTML('afterbegin', '<div style="color:#000;font-size:9pt">' + st[k].replace(/</g, '&lt;') + '</div>'); } }); }
+          });
+          return;
+        }
+        if (c.tagName === 'TABLE') { table(c); return; }
+        if (c.querySelector(':scope > .pd-check')) { checkLine(c); return; }
+        const kids = [...c.children];
+        // signature grid (JSA)
+        if (kids.length >= 4 && kids.every(d => !d.children.length && (d.getAttribute('style') || '').includes('border-top'))) {
+          kids.forEach((d, i) => {
+            sigItem('Employee ' + (i + 1), v => {
+              d.innerHTML = '&nbsp;';
+              if (v && (v.img || v.name)) d.innerHTML = (v.img ? '<img src="' + v.img + '" style="height:24pt;display:block">' : '') + '<div>' + String(v.name || '').replace(/</g, '&lt;') + '</div>';
+            }, true);
+          });
+          return;
+        }
+        // numbered lists
+        if (kids.length >= 3 && kids.every(d => d.tagName === 'DIV' && !d.children.length && (/^\d\.$/.test(clean(d.textContent)) || clean(d.textContent) === ''))) {
+          const prevBar = items.length ? items[items.length - 1] : null;
+          const title = prevBar && prevBar.type === 'h' ? prevBar.label : 'List';
+          kids.forEach((d, i) => {
+            const k = key();
+            const num = clean(d.textContent);
+            items.push({ type: 'field', k, label: title + ' ' + (i + 1), apply: job => { const st = (job.data && job.data[kind]) || {}; d.textContent = st[k] ? (num ? num + ' ' : '') + st[k] : (num || '\u00a0'); } });
+          });
+          return;
+        }
+        // Notes line and open text areas
+        if (c.children.length === 1 && c.firstElementChild.tagName === 'STRONG' && /^Notes:/i.test(c.textContent.trim()) && !BLANK1.test(c.textContent)) {
+          const k = key(); const strongHTML = c.firstElementChild.outerHTML;
+          items.push({ type: 'area', k, label: 'Notes', apply: job => { const st = (job.data && job.data[kind]) || {}; c.innerHTML = strongHTML + (st[k] ? ' ' + st[k].replace(/</g, '&lt;') : ''); } });
+          return;
+        }
+        if (!c.children.length && clean(c.textContent) === '' && /min-height/.test(c.getAttribute('style') || '')) {
+          const k = key();
+          items.push({ type: 'area', k, label: 'Explanation', apply: job => { const st = (job.data && job.data[kind]) || {}; c.textContent = st[k] || '\u00a0'; } });
+          return;
+        }
+        // lines with fill-in blanks (e.g. OTHER (Specify): ____)
+        const own = [...c.childNodes].filter(nd => nd.nodeType === 3 && BLANK1.test(nd.nodeValue));
+        BLANK.lastIndex = 0;
+        if (own.length && !c.querySelector('.pd-check')) { blankLine(c); return; }
+        if (c.children.length) walk(c);
+      });
+    }
+    walk({ children: root.querySelector('.pd-head') ? [root.querySelector('.pd-head')] : [] });
+    walk(root.querySelector('.pd-frame'));
+    return items;
+  }
+
+  function getItems(kind) { return itemCache[kind] || (itemCache[kind] = parseDoc(kind)); }
+
+  function applyDocs() {
+    if (!currentJob) return;
+    Object.keys(KIND_NAME).forEach(kind => getItems(kind).forEach(it => { if (it.apply) it.apply(currentJob); }));
+  }
+
+  // ----- on-screen form -----
+  let openKind = null;
+  function openDoc(kind) { openKind = kind; show('doc'); }
+
+  function renderDoc() {
+    const kind = openKind, st = docState(kind);
+    const box = document.getElementById('docForm');
+    box.innerHTML = '';
+    const sets = (k, v) => { st[k] = v; };
+    const inp = (label, k, def) => {
+      const w = document.createElement('div'); w.style.marginBottom = '10px';
+      w.innerHTML = '<label class="field-label"></label><input type="text" class="text-input">';
+      w.firstChild.textContent = label;
+      const i = w.querySelector('input');
+      i.value = st[k] !== undefined ? st[k] : (def || '');
+      i.addEventListener('input', () => sets(k, i.value));
+      return w;
+    };
+    getItems(kind).forEach(it => {
+      if (it.type === 'h') { const h = document.createElement('h3'); h.className = 'section-title'; h.style.marginTop = '18px'; h.textContent = it.label; box.appendChild(h); }
+      else if (it.type === 'sub') { const h = document.createElement('div'); h.className = 'field-label'; h.style.marginTop = '8px'; h.textContent = it.label; box.appendChild(h); }
+      else if (it.type === 'field') box.appendChild(inp(it.label, it.k, it.def ? it.def(currentJob) : ''));
+      else if (it.type === 'area') {
+        const w = document.createElement('div'); w.style.marginBottom = '10px';
+        w.innerHTML = '<label class="field-label"></label><textarea class="text-input" rows="3"></textarea>';
+        w.firstChild.textContent = it.label;
+        const t = w.querySelector('textarea'); t.value = st[it.k] || '';
+        t.addEventListener('input', () => sets(it.k, t.value));
+        box.appendChild(w);
+      } else if (it.type === 'check') {
+        const row = document.createElement('div'); row.className = 'opt';
+        row.innerHTML = '<span class="check-box">✓</span><span></span>';
+        row.lastChild.textContent = it.label;
+        const b = row.firstChild; b.classList.toggle('on', !!st[it.k]);
+        row.addEventListener('click', () => { st[it.k] = !st[it.k]; b.classList.toggle('on', !!st[it.k]); });
+        box.appendChild(row);
+      } else if (it.type === 'blanks') {
+        it.keys.forEach((k, i) => { const w = inp(it.labels[i], k); w.style.marginLeft = '28px'; box.appendChild(w); });
+      } else if (it.type === 'rowcard') {
+        const c = document.createElement('div'); c.className = 'rowcard';
+        const t = document.createElement('div'); t.className = 'rowcard-title'; t.textContent = it.title; c.appendChild(t);
+        const g = document.createElement('div'); g.className = 'two-col';
+        it.fields.forEach(f => g.appendChild(inp(f.label || ' ', f.k)));
+        c.appendChild(g); box.appendChild(c);
+      } else if (it.type === 'sig') {
+        const w = document.createElement('div'); w.style.marginBottom = '12px';
+        const lab = document.createElement('label'); lab.className = 'field-label'; lab.textContent = it.label; w.appendChild(lab);
+        const cur = st[it.k] || {};
+        if (it.withName) {
+          const i = document.createElement('input'); i.type = 'text'; i.className = 'text-input'; i.placeholder = 'Name'; i.value = cur.name || ''; i.style.marginBottom = '6px';
+          i.addEventListener('input', () => { st[it.k] = Object.assign({}, st[it.k], { name: i.value }); });
+          w.appendChild(i);
+        }
+        const img = document.createElement('img'); img.className = 'sig-thumb'; img.hidden = !cur.img; if (cur.img) img.src = cur.img; w.appendChild(img);
+        const b = document.createElement('button'); b.className = 'btn-outline'; b.textContent = cur.img ? 'Sign again' : 'Sign';
+        b.addEventListener('click', () => askSig(it.label, data => {
+          st[it.k] = Object.assign({}, st[it.k], { img: data, time: new Date().toLocaleString('en-US', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) });
+          img.src = data; img.hidden = false; b.textContent = 'Sign again';
+        }));
+        w.appendChild(b); box.appendChild(w);
+      }
+    });
+    const pr = document.createElement('button'); pr.className = 'btn-accent'; pr.style.marginTop = '14px'; pr.textContent = 'Print ' + KIND_NAME[kind];
+    pr.addEventListener('click', () => doPrint(kind));
+    box.appendChild(pr);
+  }
+
+  // ----- signature pad -----
+  const pad2 = document.getElementById('sig2Canvas'), pctx = pad2.getContext('2d');
+  let pad2Ink = false, pad2Down = false, pad2Cb = null;
+  function pad2Size() {
+    const r = pad2.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;
+    pad2.width = Math.round(r.width * ratio); pad2.height = Math.round(r.height * ratio);
+    pctx.setTransform(ratio, 0, 0, ratio, 0, 0); pctx.lineWidth = 2.5; pctx.lineCap = 'round'; pctx.lineJoin = 'round'; pctx.strokeStyle = '#000'; pad2Ink = false;
+  }
+  const p2 = e => { const r = pad2.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  pad2.addEventListener('pointerdown', e => { pad2Down = true; pad2.setPointerCapture(e.pointerId); const p = p2(e); pctx.beginPath(); pctx.moveTo(p.x, p.y); pctx.lineTo(p.x + 0.01, p.y + 0.01); pctx.stroke(); pad2Ink = true; });
+  pad2.addEventListener('pointermove', e => { if (!pad2Down) return; const p = p2(e); pctx.lineTo(p.x, p.y); pctx.stroke(); });
+  ['pointerup', 'pointercancel'].forEach(t => pad2.addEventListener(t, () => { pad2Down = false; }));
+  function askSig(label, cb) {
+    pad2Cb = cb;
+    document.getElementById('sig2Who').textContent = label;
+    document.getElementById('sig2Modal').hidden = false;
+    pad2Size();
+  }
+  document.getElementById('sig2Clear').addEventListener('click', pad2Size);
+  document.getElementById('sig2Close').addEventListener('click', () => { document.getElementById('sig2Modal').hidden = true; });
+  document.getElementById('sig2Save').addEventListener('click', () => {
+    if (!pad2Ink || !pad2Cb) return;
+    pad2Cb(pad2.toDataURL('image/png'));
+    document.getElementById('sig2Modal').hidden = true;
+  });
+
 
   // ============ ARCHIVE ============
   function updateArchiveBtn() {
